@@ -13,7 +13,7 @@
     <PackageVersion Include="Microsoft.VSSDK.BuildTools" Version="18.5.40034" />
     <PackageVersion Include="Newtonsoft.Json" Version="13.0.4" />
     <PackageVersion Include="NuGet.Versioning" Version="8.0.0" />
-    <PackageVersion Include="ReactiveUI.Reactive" Version="26.0.1" />
+    <PackageVersion Include="ReactiveUI.Reactive" Version="28.1.0" />
     <PackageVersion Include="ReactiveUI.Primitives.Wpf.Reactive" Version="9.0.0" />
     <PackageVersion Include="ReactiveUI.Wpf.Reactive" Version="26.0.1" />
     <PackageVersion Include="Roslynator.Analyzers" Version="5.0.1" />
