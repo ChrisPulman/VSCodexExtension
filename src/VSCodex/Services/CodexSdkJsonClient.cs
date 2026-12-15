@@ -10,6 +10,8 @@ using System.Reactive.Linq;
 using System.Reactive.Subjects;
 using System.Text;
 using System.Threading.Tasks;
+using Microsoft.VisualStudio.Shell;
+using Microsoft.VisualStudio.Threading;
 using Newtonsoft.Json;
 using Newtonsoft.Json.Linq;
 using VSCodex.Core.Models;
@@ -20,7 +22,7 @@ namespace VSCodex.Services;
 
 /// <summary>Provides the Codex SDK JSON client implementation.</summary>
 /// <param name="settings">The extension settings store.</param>
-public sealed class CodexSdkJsonClient(ISettingsStore settings) : ICodexClient, IThreadCatalogClient, IDisposable
+public sealed partial class CodexSdkJsonClient(ISettingsStore settings) : ICodexClient, IThreadCatalogClient, IAccountStatusClient, IAccountLoginClient, IThreadGoalClient, IDisposable
 {
     /// <summary>Defines the bridge startup delay in milliseconds.</summary>
     private const int BridgeStartupDelayMilliseconds = 150;
@@ -30,6 +32,9 @@ public sealed class CodexSdkJsonClient(ISettingsStore settings) : ICodexClient, 
 
     /// <summary>Defines the thread identifier property name.</summary>
     private const string ThreadIdPropertyName = "threadId";
+
+    /// <summary>Defines the local image inputs property name.</summary>
+    private const string ImagesPropertyName = "images";
 
     /// <summary>Stores the settings.</summary>
     private readonly ISettingsStore _settings = settings;
@@ -41,10 +46,10 @@ public sealed class CodexSdkJsonClient(ISettingsStore settings) : ICodexClient, 
     private readonly ConcurrentDictionary<string, TaskCompletionSource<JObject>> _pending = new();
 
     /// <summary>Serializes bridge startup across chat and approval requests.</summary>
-    private readonly SemaphoreSlim _startupGate = new(1, 1);
+    private readonly ReentrantSemaphore _startupGate = ReentrantSemaphore.Create(1, ThreadHelper.JoinableTaskContext, ReentrantSemaphore.ReentrancyMode.NotRecognized);
 
     /// <summary>Prevents overlapping writes from corrupting the JSON line protocol.</summary>
-    private readonly SemaphoreSlim _writeGate = new(1, 1);
+    private readonly ReentrantSemaphore _writeGate = ReentrantSemaphore.Create(1, ThreadHelper.JoinableTaskContext, ReentrantSemaphore.ReentrancyMode.NotRecognized);
 
     /// <summary>Stores the bridge process.</summary>
     private Process? _process;
@@ -61,11 +66,12 @@ public sealed class CodexSdkJsonClient(ISettingsStore settings) : ICodexClient, 
     public async Task<CodexRunResult> RunAsync(CodexRunRequest request)
     {
         ValidateWorkspace(request);
+        JObject payload = CreateRunPayload(request);
         await EnsureBridgeAsync().ConfigureAwait(continueOnCapturedContext: false);
         JObject response;
         try
         {
-            response = await SendAsync(CreateRunPayload(request)).ConfigureAwait(false);
+            response = await SendAsync(payload).ConfigureAwait(false);
         }
         catch (Exception exception)
         {
@@ -102,6 +108,28 @@ public sealed class CodexSdkJsonClient(ISettingsStore settings) : ICodexClient, 
     public Task<JObject> ListThreadsAsync(bool archived) => SendThreadCommandAsync("listThreads", null, archived);
 
     /// <inheritdoc />
+    public async Task<string> ReadAccountStatusAsync()
+    {
+        await EnsureBridgeAsync().ConfigureAwait(false);
+        JObject response = await SendAsync(new JObject { [CommandPropertyName] = "getAccount" }).ConfigureAwait(false);
+        return AccountStatus.Format(response);
+    }
+
+    /// <inheritdoc />
+    public async Task<JObject> StartAccountLoginAsync()
+    {
+        await EnsureBridgeAsync().ConfigureAwait(false);
+        return await SendAsync(new JObject { [CommandPropertyName] = "startAccountLogin" }).ConfigureAwait(false);
+    }
+
+    /// <inheritdoc />
+    public async Task CancelAccountLoginAsync()
+    {
+        await EnsureBridgeAsync().ConfigureAwait(false);
+        _ = await SendAsync(new JObject { [CommandPropertyName] = "cancelAccountLogin" }).ConfigureAwait(false);
+    }
+
+    /// <inheritdoc />
     public Task<JObject> ReadThreadAsync(string threadId) => SendThreadCommandAsync("readThread", threadId);
 
     /// <inheritdoc />
@@ -114,14 +142,18 @@ public sealed class CodexSdkJsonClient(ISettingsStore settings) : ICodexClient, 
     /// <param name="threadId">The thread identifier.</param>
     /// <param name="prompt">The steering prompt.</param>
     /// <returns>A task whose result contains the bridge response.</returns>
-    public async Task<JObject> SteerAsync(string threadId, string prompt)
+    public Task<JObject> SteerAsync(string threadId, string prompt) => SteerAsync(threadId, prompt, []);
+
+    /// <inheritdoc />
+    public async Task<JObject> SteerAsync(string threadId, string prompt, IReadOnlyList<CodexAttachment> attachments)
     {
         await EnsureBridgeAsync().ConfigureAwait(continueOnCapturedContext: false);
         return await SendAsync(new JObject
         {
             [CommandPropertyName] = "steer",
             [nameof(threadId)] = threadId,
-            [nameof(prompt)] = prompt
+            [nameof(prompt)] = prompt,
+            [ImagesPropertyName] = CodexBridgeAttachments.CreateImageInputs(attachments)
         }).ConfigureAwait(continueOnCapturedContext: false);
     }
 
@@ -174,15 +206,17 @@ public sealed class CodexSdkJsonClient(ISettingsStore settings) : ICodexClient, 
             ["verbosity"] = request.Options.Verbosity,
             ["serviceTier"] = request.Options.ServiceTier,
             ["profile"] = request.Options.Profile,
-            ["approvalPolicy"] = request.Options.ApprovalPolicy.ToString(),
-            ["sandboxMode"] = request.Options.SandboxMode.ToString(),
+            ["planMode"] = request.Options.Mode == CodexRunMode.Plan,
+            ["reviewTarget"] = request.Options.ReviewTarget?.ToPayload(),
+            ["approvalPolicy"] = request.Options.UseNativeCodexPermissions ? null : ApprovalPolicyRules.ToTransportValue(request.Options.ApprovalPolicy),
+            ["sandboxMode"] = request.Options.UseNativeCodexPermissions ? null : request.Options.SandboxMode.ToString(),
             ["workspaceRoot"] = request.WorkspaceRoot,
             ["workspaceName"] = request.WorkspaceName,
             ["workspaceSolutionPath"] = request.WorkspaceSolutionPath,
             ["workspaceMemoryRoot"] = request.WorkspaceMemoryRoot,
             ["workspaceIdentity"] = JObject.FromObject(request.WorkspaceIdentity ?? new WorkspaceIdentity()),
             ["operationId"] = request.OperationId,
-            ["images"] = JArray.FromObject(request.Attachments)
+            [ImagesPropertyName] = CodexBridgeAttachments.CreateImageInputs(request.Attachments)
         };
     }
 
@@ -252,20 +286,13 @@ public sealed class CodexSdkJsonClient(ISettingsStore settings) : ICodexClient, 
     /// <summary>Writes one complete protocol message without interleaving other requests.</summary>
     /// <param name="payload">The request payload.</param>
     /// <returns>The asynchronous write operation.</returns>
-    private async Task WritePayloadAsync(JObject payload)
-    {
-        await _writeGate.WaitAsync().ConfigureAwait(false);
-        try
+    private Task WritePayloadAsync(JObject payload) =>
+        _writeGate.ExecuteAsync(async () =>
         {
             StreamWriter writer = _stdin ?? throw new InvalidOperationException("Codex SDK bridge is not running.");
             await writer.WriteLineAsync(ToCompactJson(payload)).ConfigureAwait(false);
             await writer.FlushAsync().ConfigureAwait(false);
-        }
-        finally
-        {
-            _ = _writeGate.Release();
-        }
-    }
+        });
 
     /// <summary>Sends a thread command without falling back or replaying mutations.</summary>
     /// <param name="command">The bridge command.</param>
@@ -285,10 +312,8 @@ public sealed class CodexSdkJsonClient(ISettingsStore settings) : ICodexClient, 
 
     /// <summary>Ensures that the SDK bridge is running.</summary>
     /// <returns>A task that completes after bridge initialization.</returns>
-    private async Task EnsureBridgeAsync()
-    {
-        await _startupGate.WaitAsync().ConfigureAwait(false);
-        try
+    private Task EnsureBridgeAsync() =>
+        _startupGate.ExecuteAsync(async () =>
         {
             if (_process?.HasExited == false)
             {
@@ -302,12 +327,7 @@ public sealed class CodexSdkJsonClient(ISettingsStore settings) : ICodexClient, 
             _ = Task.Run(() => ObserveBridgeOutput(bridge));
             _ = Task.Run(() => PumpStderr(bridge.StandardError));
             await Task.Delay(BridgeStartupDelayMilliseconds).ConfigureAwait(false);
-        }
-        finally
-        {
-            _ = _startupGate.Release();
-        }
-    }
+        });
 
     /// <summary>Drains final responses before failing requests when the bridge output closes.</summary>
     /// <param name="bridge">The process whose output is being observed.</param>

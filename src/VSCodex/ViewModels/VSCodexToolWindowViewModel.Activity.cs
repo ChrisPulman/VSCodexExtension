@@ -380,12 +380,56 @@ public sealed partial class VSCodexToolWindowViewModel
         });
     }
 
+    /// <summary>Projects a server request into the approval panel.</summary>
+    /// <param name="ev">The request event.</param>
+    private void AddServerRequest(CodexEvent ev)
+    {
+        JObject jsonObject = JObject.Parse(ev.RawJson);
+        string text = jsonObject.Value<string>("method") ?? string.Empty;
+        ApprovalRequest item = new ApprovalRequest
+        {
+            Id = jsonObject["requestId"]?.ToString() ?? Guid.NewGuid().ToString("N"),
+            ServerRequestId = jsonObject["requestId"]?.DeepClone(),
+            Form = ElicitationForm.CreateForServerRequest(text, jsonObject["params"] as JObject),
+            Method = text,
+            ToolName = text,
+            ArgumentsPreview = (jsonObject["params"]?.ToString() ?? string.Empty),
+            Reason = text is "mcpServer/elicitation/request" or "item/tool/requestUserInput" ? "Codex needs your input" : "Codex needs your approval"
+        };
+        ApprovalRequests.Add(item);
+        _ = AddMessage(CodexMessageRole.Approval, ev.Message, persist: false);
+        Status = item.Reason;
+    }
+
+    /// <summary>Removes requests resolved by another client.</summary>
+    /// <param name="ev">The resolved event.</param>
+    private void ResolveServerRequest(CodexEvent ev)
+    {
+        JToken? requestId = JObject.Parse(ev.RawJson)[nameof(requestId)];
+        foreach (ApprovalRequest request in ApprovalRequests.Where(r => JToken.DeepEquals(r.ServerRequestId, requestId)).ToArray())
+        {
+            request.IsPending = false;
+            _ = ApprovalRequests.Remove(request);
+        }
+    }
+
     /// <summary>Handles a Codex event.</summary>
     /// <param name="ev">The ev.</param>
     private void OnCodexEvent(CodexEvent ev)
     {
         RunOnUiThread(() =>
         {
+            if (ev.Type is "plan-updated" or "turn-diff-updated" or "token-usage-updated")
+            {
+                UpdateTurnActivity(ev);
+                return;
+            }
+
+            if (HandleAccountEvent(ev.Type))
+            {
+                return;
+            }
+
             UpdateRateLimitsFromJson(ev.RawJson);
             if (!string.IsNullOrWhiteSpace(ev.ThreadId))
             {
@@ -401,21 +445,11 @@ public sealed partial class VSCodexToolWindowViewModel
 
             if (ev.Type == "approval-request")
             {
-                JObject jsonObject = JObject.Parse(ev.RawJson);
-                string text = jsonObject.Value<string>("method") ?? string.Empty;
-                ApprovalRequest item = new ApprovalRequest
-                {
-                    Id = jsonObject["requestId"]?.ToString() ?? Guid.NewGuid().ToString("N"),
-                    ServerRequestId = jsonObject["requestId"]?.DeepClone(),
-                    Form = text == "mcpServer/elicitation/request" ? ElicitationForm.Create(jsonObject["params"] as JObject) : null,
-                    Method = text,
-                    ToolName = text,
-                    ArgumentsPreview = (jsonObject["params"]?.ToString() ?? string.Empty),
-                    Reason = text == "mcpServer/elicitation/request" ? "Codex needs your input" : "Codex needs your approval"
-                };
-                ApprovalRequests.Add(item);
-                _ = AddMessage(CodexMessageRole.Approval, ev.Message, persist: false);
-                Status = item.Reason;
+                AddServerRequest(ev);
+            }
+            else if (ev.Type == "server-request-resolved")
+            {
+                ResolveServerRequest(ev);
             }
             else if (ev.Type == "assistant-delta")
             {
@@ -436,11 +470,62 @@ public sealed partial class VSCodexToolWindowViewModel
             {
                 SetRunProgress(ev.Message);
             }
+            else if (ev.Type is "command-execution" or "file-change")
+            {
+                UpdateCliActivity(ev);
+            }
             else
             {
                 Status = ev.Message;
             }
         });
+    }
+
+    /// <summary>Replaces the latest streamed plan, diff, or usage snapshot for a turn.</summary>
+    /// <param name="ev">The snapshot event.</param>
+    private void UpdateTurnActivity(CodexEvent ev)
+    {
+        if (!string.IsNullOrEmpty(ev.ThreadId) && ev.ThreadId != ThreadId)
+        {
+            return;
+        }
+
+        RunActivityKind kind = ev.Type == "turn-diff-updated" ? RunActivityKind.Files : RunActivityKind.System;
+        string title = ev.Type switch
+        {
+            "plan-updated" => "Turn plan",
+            "turn-diff-updated" => "Turn diff",
+            _ => "Token usage"
+        };
+        string id = $"{ev.Type}:{ev.TurnId ?? _activeTurnId}";
+        RunActivityNode section = GetActivitySection(kind);
+        if (section.Children.FirstOrDefault(node => node.Id == id) is { } existing)
+        {
+            existing.Detail = ev.Message;
+            return;
+        }
+
+        RunActivityNode node = AddRunActivity(kind, title, ev.Message);
+        node.Id = id;
+    }
+
+    /// <summary>Updates the activity row for a CLI item as its output changes.</summary>
+    /// <param name="ev">The latest event for the item.</param>
+    private void UpdateCliActivity(CodexEvent ev)
+    {
+        bool fileChange = ev.Type == "file-change";
+        RunActivityKind kind = fileChange ? RunActivityKind.Files : RunActivityKind.Agent;
+        string title = fileChange ? "File changes" : "Command execution";
+        RunActivityNode section = GetActivitySection(kind);
+        string? itemId = ev.OperationId;
+        if (!string.IsNullOrEmpty(itemId) && section.Children.FirstOrDefault(node => node.Id == itemId) is { } existing)
+        {
+            existing.Detail = ev.Message;
+            return;
+        }
+
+        RunActivityNode node = AddRunActivity(kind, title, ev.Message);
+        node.Id = itemId ?? node.Id;
     }
 
     /// <summary>Handles an orchestration event.</summary>

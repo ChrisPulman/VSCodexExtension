@@ -33,6 +33,13 @@ public interface ICodexOrchestrator
     /// <returns>A task that completes after steering.</returns>
     Task SteerAsync(string threadId, string prompt);
 
+    /// <summary>Steers an active turn with attachments.</summary>
+    /// <param name="threadId">The thread identifier.</param>
+    /// <param name="prompt">The steering prompt.</param>
+    /// <param name="attachments">The attachments accompanying the steering prompt.</param>
+    /// <returns>A task that completes after steering.</returns>
+    Task SteerAsync(string threadId, string prompt, IReadOnlyList<CodexAttachment> attachments);
+
     /// <summary>Interrupts an active turn.</summary>
     /// <param name="threadId">The optional thread identifier.</param>
     /// <returns>A task that completes after interruption.</returns>

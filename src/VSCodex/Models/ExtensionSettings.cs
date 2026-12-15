@@ -98,4 +98,8 @@ public sealed class ExtensionSettings : ReactiveObject
         new AgentRoleDefinition { Name = "Reviewer", Role = "Review", Instructions = "Review outputs for correctness, missing tests, safety, and build risk." },
         new AgentRoleDefinition { Name = "Verifier", Role = "Verification", Instructions = "Identify validation commands and summarize pass/fail evidence." }
     };
+
+    /// <summary>Gets or sets whether Codex owns a permission configuration that legacy controls cannot represent.</summary>
+    [JsonIgnore]
+    internal bool UseNativeCodexPermissions { get; set; }
 }

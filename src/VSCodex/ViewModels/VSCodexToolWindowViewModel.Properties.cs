@@ -202,6 +202,12 @@ public sealed partial class VSCodexToolWindowViewModel
     /// <summary>Gets the save Mcp Servers Command.</summary>
     public ReactiveCommand<Unit, Unit> SaveMcpServersCommand { get; private set; }
 
+    /// <summary>Gets the command that imports standard MCP JSON from a file.</summary>
+    public ReactiveCommand<Unit, Unit> ImportMcpServersCommand { get; private set; }
+
+    /// <summary>Gets the command that exports standard MCP JSON to a file.</summary>
+    public ReactiveCommand<Unit, Unit> ExportMcpServersCommand { get; private set; }
+
     /// <summary>Gets the create Skill Command.</summary>
     public ReactiveCommand<Unit, Unit> CreateSkillCommand { get; private set; }
 

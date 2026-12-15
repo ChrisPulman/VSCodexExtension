@@ -256,7 +256,7 @@ public sealed partial class WorkspaceContextService : IWorkspaceContextService
             {
                 Path = f.Path,
                 RelativePath = f.RelativePath,
-                Preview = SafePreview(f.Path, maxBytesPerFile),
+                Preview = ReadReferencedFilePreview(f.Path, maxBytesPerFile),
                 ReferenceKind = "file",
                 ReferenceKey = FormatReferenceKey('@', f.RelativePath)
             })
@@ -289,7 +289,7 @@ public sealed partial class WorkspaceContextService : IWorkspaceContextService
             {
                 Path = f.Path,
                 RelativePath = f.RelativePath,
-                Preview = SafePreview(f.Path, maxBytesPerReference),
+                Preview = ReadReferencedFilePreview(f.Path, maxBytesPerReference),
                 ReferenceKind = "file",
                 ReferenceKey = FormatReferenceKey('#', f.RelativePath)
             }));

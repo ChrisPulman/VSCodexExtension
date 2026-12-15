@@ -54,6 +54,9 @@ internal static class CodexCommandIds
     /// <summary>Defines the fix Test Failure Command Id.</summary>
     internal const int FixTestFailureCommandId = 0x010E;
 
+    /// <summary>Opens a terminal at the current workspace.</summary>
+    internal const int OpenWorkspaceTerminalCommandId = 0x010F;
+
     /// <summary>Defines the codex Tools Menu Group.</summary>
     internal const int CodexToolsMenuGroup = 0x1020;
 

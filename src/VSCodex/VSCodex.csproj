@@ -38,6 +38,7 @@
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="..\VSCodex.Core\VSCodex.Core.csproj" />
+    <PackageReference Include="Tomlyn.Signed" />
   </ItemGroup>
   <ItemGroup>
     <Reference Include="System.Design" />

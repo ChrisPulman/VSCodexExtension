@@ -10,21 +10,31 @@ namespace VSCodex.Core.Models;
 /// <summary>Provides the Codex application model and reasoning-effort catalog.</summary>
 public static class CodexModelCatalog
 {
+    /// <summary>The primary model for offline setup.</summary>
+    private const string OfflineDefaultModel = "gpt-6.2-sol";
+
+    /// <summary>The lower-cost failover model for offline setup.</summary>
+    private const string OfflineFailoverModel = "gpt-6.1-terra";
+
     /// <summary>Stores the current model identifiers.</summary>
     private static readonly string[] Models =
     {
+        "gpt-6.3-astra",
+        OfflineDefaultModel,
+        "gpt-6.2-astra",
+        OfflineFailoverModel,
         "gpt-6.1-sol",
         "gpt-6-astra",
         "gpt-6-sol",
-        "gpt-6-luna",
-        "gpt-5.6-sol",
-        "gpt-5.6-terra",
-        "gpt-5.6-luna"
+        "gpt-6-luna"
     };
 
     /// <summary>Stores earlier suggestions still usable when advertised by an API account.</summary>
     private static readonly string[] PreviousModels =
     {
+        "gpt-5.6-sol",
+        "gpt-5.6-terra",
+        "gpt-5.6-luna",
         "gpt-5.5",
         "gpt-5.4",
         "gpt-5.4-mini"
@@ -32,6 +42,9 @@ public static class CodexModelCatalog
 
     /// <summary>Stores the Sol and Terra effort identifiers.</summary>
     private static readonly string[] SolTerraEfforts = { "low", "medium", "high", "xhigh", "max", "ultra" };
+
+    /// <summary>Stores Astra efforts including persistent work.</summary>
+    private static readonly IReadOnlyList<string> AstraEffortValues = Array.AsReadOnly(new[] { "low", "medium", "high", "xhigh", "max", "ultra", "persistent" });
 
     /// <summary>Stores the Luna effort identifiers.</summary>
     private static readonly string[] LunaEfforts = { "low", "medium", "high", "xhigh", "max" };
@@ -67,6 +80,10 @@ public static class CodexModelCatalog
     private static readonly IReadOnlyDictionary<string, IReadOnlyList<string>> OfflineEfforts =
         new Dictionary<string, IReadOnlyList<string>>(StringComparer.OrdinalIgnoreCase)
         {
+            ["gpt-6.3-astra"] = AstraEffortValues,
+            [OfflineDefaultModel] = SolTerraEffortValues,
+            ["gpt-6.2-astra"] = SolTerraEffortValues,
+            [OfflineFailoverModel] = SolTerraEffortValues,
             ["gpt-6.1-sol"] = SolTerraEffortValues,
             ["gpt-6-astra"] = SolTerraEffortValues,
             ["gpt-6-sol"] = SolTerraEffortValues,
@@ -84,10 +101,10 @@ public static class CodexModelCatalog
     private static volatile CodexRuntimeModel[] _runtimeModels = [];
 
     /// <summary>Gets the Codex Power default.</summary>
-    public static string DefaultModel => (_runtimeModels.FirstOrDefault(model => model.IsDefault) ?? _runtimeModels.FirstOrDefault())?.Model ?? "gpt-6.1-sol";
+    public static string DefaultModel => (_runtimeModels.FirstOrDefault(model => model.IsDefault) ?? _runtimeModels.FirstOrDefault())?.Model ?? OfflineDefaultModel;
 
     /// <summary>Gets the default lower-cost failover model.</summary>
-    public static string DefaultFailoverModel => ResolveModelSelection("gpt-6-sol", []);
+    public static string DefaultFailoverModel => ResolveModelSelection(OfflineFailoverModel, []);
 
     /// <summary>Gets the default model for lower-cost, repeatable work.</summary>
     public static string DefaultBudgetModel => ResolveModelSelection("gpt-6-luna", []);
@@ -101,7 +118,7 @@ public static class CodexModelCatalog
         : Array.AsReadOnly(_runtimeModels.Select(model => model.Model).ToArray());
 
     /// <summary>Gets the complete ordered reasoning-effort list used across the current catalog.</summary>
-    public static IReadOnlyList<string> ReasoningEfforts { get; } = SolTerraEffortValues;
+    public static IReadOnlyList<string> ReasoningEfforts { get; } = AstraEffortValues;
 
     /// <summary>Publishes a successfully discovered runtime catalog.</summary>
     /// <param name="models">The complete nonempty model list.</param>
@@ -177,6 +194,7 @@ public static class CodexModelCatalog
 
         return string.Equals(requested, "max", StringComparison.OrdinalIgnoreCase)
             || string.Equals(requested, "ultra", StringComparison.OrdinalIgnoreCase)
+            || string.Equals(requested, "persistent", StringComparison.OrdinalIgnoreCase)
             ? supported[supported.Count - 1]
             : DefaultReasoningEffort;
     }

@@ -18,7 +18,9 @@
         <views:RoleBrushConverter x:Key="RoleBrushConverter" />
         <views:AvailableWidthConverter x:Key="TreeItemAvailableWidthConverter" Gutter="28" />
         <views:ComposerHeightConverter x:Key="ComposerHeightConverter" />
+        <views:AttachmentThumbnailConverter x:Key="AttachmentThumbnailConverter" />
         <BooleanToVisibilityConverter x:Key="BooleanToVisibilityConverter" />
+        <CollectionViewSource x:Key="ComposerImages" Source="{Binding Attachments}" Filter="OnComposerImagesFilter" />
 
         <Style TargetType="TextBlock">
             <Setter Property="Foreground" Value="{DynamicResource {x:Static vsui:EnvironmentColors.ToolWindowTextBrushKey}}" />
@@ -801,10 +803,26 @@
                     </Button>
                 </WrapPanel>
 
-                <ItemsControl Grid.Row="1" Margin="0,2,0,2"
+                <StackPanel Grid.Row="1">
+                <WrapPanel Margin="0,2,0,2">
+                    <Button Command="{Binding SignInAccountCommand}" Content="Sign in with ChatGPT" AutomationProperties.Name="Sign in to Codex with ChatGPT" Margin="0,0,4,0" />
+                    <Button Command="{Binding CancelAccountSignInCommand}" Content="Cancel sign in" AutomationProperties.Name="Cancel Codex sign in" />
+                </WrapPanel>
+                <DockPanel Margin="0,2,0,2">
+                    <Button DockPanel.Dock="Right"
+                            AutomationProperties.Name="Refresh Codex account status"
+                            Command="{Binding RefreshAccountStatusCommand}"
+                            Content="{x:Static catalog:KnownMonikers.Refresh}"
+                            Style="{StaticResource NativeIconButtonStyle}"
+                            ToolTip="Read the shared Codex account status." />
+                    <TextBlock VerticalAlignment="Center" FontSize="11"
+                               Text="{Binding AccountStatusText}" TextWrapping="Wrap" />
+                </DockPanel>
+                <ItemsControl Margin="0,2,0,2"
                               AutomationProperties.Name="Rate limits remaining"
                               ItemTemplate="{StaticResource RateLimitTemplate}"
                               ItemsSource="{Binding RateLimits}" />
+                </StackPanel>
                 <TextBlock
                     Grid.Row="2"
                     Margin="0,0,0,2"
@@ -1203,6 +1221,8 @@
                                 Command="{Binding SaveMcpServersCommand}"
                                 Content="{x:Static catalog:KnownMonikers.Save}"
                                 Style="{StaticResource NativeIconButtonStyle}" />
+                            <Button Content="Import JSON" ToolTip="Import mcpServers JSON as drafts" Command="{Binding ImportMcpServersCommand}" />
+                            <Button Content="Export JSON" ToolTip="Export mcpServers JSON" Command="{Binding ExportMcpServersCommand}" />
                             <Button ToolTip="Open config." AutomationProperties.Name="Open config"
                                 Command="{Binding OpenCodexConfigCommand}"
                                 Content="{x:Static catalog:KnownMonikers.SettingsFile}"
@@ -1520,12 +1540,26 @@
                                 Style="{StaticResource NativeIconButtonStyle}" />
                         </WrapPanel>
                         <ListBox ItemsSource="{Binding Attachments}">
+                            <ListBox.ItemContainerStyle>
+                                <Style TargetType="ListBoxItem">
+                                    <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+                                </Style>
+                            </ListBox.ItemContainerStyle>
                             <ListBox.ItemTemplate>
                                 <DataTemplate>
-                                    <StackPanel Margin="6">
-                                        <TextBlock FontWeight="SemiBold" Text="{Binding DisplayName}" />
-                                        <TextBlock Opacity="0.72" Text="{Binding Kind}" />
-                                    </StackPanel>
+                                    <DockPanel Margin="6">
+                                        <Button
+                                            DockPanel.Dock="Right"
+                                            Click="OnRemoveAttachmentClick"
+                                            AutomationProperties.Name="{Binding DisplayName, StringFormat='Remove attachment {0}'}"
+                                            Content="{x:Static catalog:KnownMonikers.Close}"
+                                            Style="{StaticResource NativeIconButtonStyle}"
+                                            ToolTip="Remove attachment." />
+                                        <StackPanel ToolTip="{Binding Path}">
+                                            <TextBlock FontWeight="SemiBold" Text="{Binding DisplayName}" TextTrimming="CharacterEllipsis" />
+                                            <TextBlock Opacity="0.72" Text="{Binding Kind}" />
+                                        </StackPanel>
+                                    </DockPanel>
                                 </DataTemplate>
                             </ListBox.ItemTemplate>
                         </ListBox>
@@ -1817,6 +1851,67 @@
                             <imaging:CrispImage Width="16" Height="16" Moniker="{x:Static catalog:KnownMonikers.Document}" />
                         </Button>
                     </WrapPanel>
+                    <ScrollViewer
+                        Margin="0,4,0,2"
+                        HorizontalScrollBarVisibility="Auto"
+                        VerticalScrollBarVisibility="Disabled"
+                        Visibility="{Binding HasItems, ElementName=ComposerImageItems, Converter={StaticResource BooleanToVisibilityConverter}}">
+                        <ItemsControl
+                            x:Name="ComposerImageItems"
+                            AutomationProperties.Name="Image attachments"
+                            ItemsSource="{Binding Source={StaticResource ComposerImages}}">
+                            <ItemsControl.ItemsPanel>
+                                <ItemsPanelTemplate>
+                                    <StackPanel Orientation="Horizontal" />
+                                </ItemsPanelTemplate>
+                            </ItemsControl.ItemsPanel>
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate>
+                                    <Border
+                                        Width="88"
+                                        Height="62"
+                                        Margin="0,0,6,0"
+                                        BorderBrush="{DynamicResource {x:Static vsui:EnvironmentColors.ToolWindowBorderBrushKey}}"
+                                        BorderThickness="1"
+                                        CornerRadius="4"
+                                        ToolTip="{Binding DisplayName}">
+                                        <Grid>
+                                            <Image
+                                                x:Name="AttachmentPreview"
+                                                AutomationProperties.Name="{Binding DisplayName}"
+                                                Source="{Binding Path, Converter={StaticResource AttachmentThumbnailConverter}}"
+                                                Stretch="Uniform" />
+                                            <TextBlock
+                                                HorizontalAlignment="Center"
+                                                VerticalAlignment="Center"
+                                                Text="Preview unavailable"
+                                                TextAlignment="Center">
+                                                <TextBlock.Style>
+                                                    <Style TargetType="TextBlock">
+                                                        <Setter Property="Visibility" Value="Collapsed" />
+                                                        <Style.Triggers>
+                                                            <DataTrigger Binding="{Binding Source, ElementName=AttachmentPreview}" Value="{x:Null}">
+                                                                <Setter Property="Visibility" Value="Visible" />
+                                                            </DataTrigger>
+                                                        </Style.Triggers>
+                                                    </Style>
+                                                </TextBlock.Style>
+                                            </TextBlock>
+                                            <Button
+                                                HorizontalAlignment="Right"
+                                                VerticalAlignment="Top"
+                                                AutomationProperties.Name="{Binding DisplayName, StringFormat='Remove attachment {0}'}"
+                                                Background="{DynamicResource {x:Static vsui:EnvironmentColors.ToolWindowBackgroundBrushKey}}"
+                                                Click="OnRemoveAttachmentClick"
+                                                Content="{x:Static catalog:KnownMonikers.Close}"
+                                                Style="{StaticResource NativeIconButtonStyle}"
+                                                ToolTip="Remove attachment." />
+                                        </Grid>
+                                    </Border>
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+                    </ScrollViewer>
                 </StackPanel>
 
                 <primitives:Thumb

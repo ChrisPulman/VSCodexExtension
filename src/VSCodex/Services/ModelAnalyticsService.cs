@@ -63,9 +63,40 @@ public sealed class ModelAnalyticsService : IModelAnalyticsService
     /// <summary>Named number used by this type.</summary>
     private const int Numeric900 = 900;
 
+    /// <summary>Describes the standard API estimate used by the model profiles.</summary>
+    private const string StandardPricingNote = "Standard short-context API token-price estimate. Subscription credits and long-context prices differ.";
+
     /// <summary>Stores the profiles.</summary>
     private readonly IReadOnlyList<ModelProfile> _profiles =
     [
+        new ModelProfile
+        {
+            Id = "gpt-6.3-astra", DisplayName = "GPT-6.3 Astra",
+            InputPricePerMillion = 8.00D, OutputPricePerMillion = 40.00D,
+            ContextWindowTokens = Numeric1050000, BestForComplexity = ModelTaskComplexity.High,
+            IsCodexOptimized = true, Notes = StandardPricingNote
+        },
+        new ModelProfile
+        {
+            Id = "gpt-6.2-sol", DisplayName = "GPT-6.2 Sol",
+            InputPricePerMillion = 2.00D, OutputPricePerMillion = 10.00D,
+            ContextWindowTokens = Numeric1050000, BestForComplexity = ModelTaskComplexity.High,
+            IsCodexOptimized = true, Notes = StandardPricingNote
+        },
+        new ModelProfile
+        {
+            Id = "gpt-6.2-astra", DisplayName = "GPT-6.2 Astra",
+            InputPricePerMillion = 8.00D, OutputPricePerMillion = 40.00D,
+            ContextWindowTokens = Numeric1050000, BestForComplexity = ModelTaskComplexity.High,
+            IsCodexOptimized = true, Notes = StandardPricingNote
+        },
+        new ModelProfile
+        {
+            Id = "gpt-6.1-terra", DisplayName = "GPT-6.1 Terra",
+            InputPricePerMillion = 1.00D, OutputPricePerMillion = 5.00D,
+            ContextWindowTokens = Numeric1050000, BestForComplexity = ModelTaskComplexity.Medium,
+            IsCodexOptimized = true, Notes = StandardPricingNote
+        },
         new ModelProfile
         {
             Id = "gpt-6.1-sol", DisplayName = "GPT-6.1 Sol",

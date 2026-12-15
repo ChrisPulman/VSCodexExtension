@@ -103,6 +103,9 @@ public sealed class ElicitationField
     /// <summary>Gets or sets the entered text.</summary>
     public string Value { get; set; }
 
+    /// <summary>Gets or sets whether the editor masks the answer.</summary>
+    public bool IsSecret { get; set; }
+
     /// <summary>Gets whether an empty optional string can be sent explicitly.</summary>
     public bool CanIncludeEmptyValue => !Required && _schema.Value<string>(TypeValue) == StringValue;
 

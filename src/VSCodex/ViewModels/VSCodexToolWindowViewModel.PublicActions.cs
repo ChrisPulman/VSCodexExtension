@@ -107,8 +107,8 @@ public sealed partial class VSCodexToolWindowViewModel
             return;
         }
 
-        string path = Path.Combine(LocalPaths.AttachmentsRoot, $"clipboard-{_timeProvider.GetLocalNow():yyyyMMdd-HHmmss-fff}.png");
-        using (FileStream stream = File.Create(path))
+        string path = Path.Combine(LocalPaths.AttachmentsRoot, $"clipboard-{Guid.NewGuid():N}.png");
+        using (FileStream stream = new(path, FileMode.CreateNew))
         {
             PngBitmapEncoder pngBitmapEncoder = new();
             pngBitmapEncoder.Frames.Add(BitmapFrame.Create(image));

@@ -214,6 +214,14 @@
           <LocCanonicalName>VSCodex.FixTestFailure</LocCanonicalName>
         </Strings>
       </Button>
+      <Button guid="guidCommandSet" id="OpenWorkspaceTerminalCommandId" priority="0x0160" type="Button">
+        <Parent guid="guidCommandSet" id="CodexToolsMenuGroup" />
+        <Strings>
+          <ButtonText>Open Workspace Terminal</ButtonText>
+          <CommandName>Open VSCodex Workspace Terminal</CommandName>
+          <LocCanonicalName>VSCodex.OpenWorkspaceTerminal</LocCanonicalName>
+        </Strings>
+      </Button>
     </Buttons>
   </Commands>
 
@@ -446,6 +454,7 @@
       <IDSymbol name="FixActiveExceptionCommandId" value="0x010C" />
       <IDSymbol name="FixActiveErrorCommandId" value="0x010D" />
       <IDSymbol name="FixTestFailureCommandId" value="0x010E" />
+      <IDSymbol name="OpenWorkspaceTerminalCommandId" value="0x010F" />
       <IDSymbol name="VSCodexTopLevelMenu" value="0x1010" />
       <IDSymbol name="VSCodexViewMenu" value="0x1013" />
       <IDSymbol name="VSCodexExtensionsMenuGroup" value="0x1011" />

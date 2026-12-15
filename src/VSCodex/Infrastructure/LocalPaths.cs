@@ -41,7 +41,9 @@ public static class LocalPaths
     public static string AttachmentsRoot => Ensure(Path.Combine(AppRoot, "attachments"));
 
     /// <summary>Gets the user Codex Root.</summary>
-    public static string UserCodexRoot => Ensure(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".codex"));
+    public static string UserCodexRoot => Ensure(ResolveCodexRoot(
+        Environment.GetEnvironmentVariable("CODEX_HOME"),
+        Environment.GetFolderPath(Environment.SpecialFolder.UserProfile)));
 
     /// <summary>Gets the user Codex Config.</summary>
     public static string UserCodexConfig => Path.Combine(UserCodexRoot, "config.toml");
@@ -62,6 +64,13 @@ public static class LocalPaths
         _ = Directory.CreateDirectory(path);
         return path;
     }
+
+    /// <summary>Resolves the same settings directory as the local Codex process.</summary>
+    /// <param name="configuredHome">The optional Codex home override.</param>
+    /// <param name="userProfile">The default user profile directory.</param>
+    /// <returns>The absolute Codex home directory.</returns>
+    internal static string ResolveCodexRoot(string? configuredHome, string userProfile) =>
+        Path.GetFullPath(string.IsNullOrWhiteSpace(configuredHome) ? Path.Combine(userProfile, ".codex") : configuredHome!);
 
     /// <summary>Performs the safe File Name operation.</summary>
     /// <param name="value">The value.</param>

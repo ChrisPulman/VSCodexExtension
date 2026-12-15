@@ -12,7 +12,7 @@ public sealed partial class VSCodexToolWindowViewModel : ReactiveObject, IDispos
     private async Task SubmitPromptAsync()
     {
         await _joinableTaskFactory.SwitchToMainThreadAsync(default(CancellationToken));
-        if (TryHandleLocalSlashCommand(Prompt))
+        if (await HandleComposerControlAsync())
         {
             return;
         }
@@ -119,7 +119,7 @@ public sealed partial class VSCodexToolWindowViewModel : ReactiveObject, IDispos
                 throw new InvalidOperationException("The active Codex turn has no thread identifier.");
             }
 
-            await _codex.SteerAsync(threadId, userPrompt).ConfigureAwait(continueOnCapturedContext: false);
+            await _codex.SteerAsync(threadId, userPrompt, Attachments.ToList()).ConfigureAwait(continueOnCapturedContext: false);
             _ = AddMessage(CodexMessageRole.User, userPrompt);
             await _joinableTaskFactory.SwitchToMainThreadAsync(default(CancellationToken));
             Status = "Guidance added to the active Codex turn.";
@@ -137,7 +137,7 @@ public sealed partial class VSCodexToolWindowViewModel : ReactiveObject, IDispos
     {
         Microsoft.VisualStudio.Shell.ThreadHelper.ThrowIfNotOnUIThread();
         string userPrompt = ExpandAssistantSlashCommand(Prompt);
-        if (string.IsNullOrWhiteSpace(userPrompt))
+        if (string.IsNullOrWhiteSpace(userPrompt) || !ValidateApprovalPolicy())
         {
             return;
         }
@@ -146,9 +146,23 @@ public sealed partial class VSCodexToolWindowViewModel : ReactiveObject, IDispos
         EnqueuePrompt(userPrompt);
     }
 
+    /// <summary>Checks the saved approval policy before a new turn can start.</summary>
+    /// <returns>Whether the selected policy is supported.</returns>
+    private bool ValidateApprovalPolicy()
+    {
+        if (_settingsStore.Current.UseNativeCodexPermissions || ApprovalPolicyRules.IsSupported(ApprovalPolicy))
+        {
+            return true;
+        }
+
+        Status = ApprovalPolicyRules.UnsupportedMessage(ApprovalPolicy);
+        return false;
+    }
+
     /// <summary>Performs the enqueue Prompt operation.</summary>
     /// <param name="userPrompt">The user Prompt.</param>
-    private void EnqueuePrompt(string userPrompt)
+    /// <param name="reviewTarget">An explicit review target for this run, if provided.</param>
+    private void EnqueuePrompt(string userPrompt, CodexReviewTarget? reviewTarget = null)
     {
         if (string.IsNullOrWhiteSpace(userPrompt))
         {
@@ -156,7 +170,7 @@ public sealed partial class VSCodexToolWindowViewModel : ReactiveObject, IDispos
         }
 
         Microsoft.VisualStudio.Shell.ThreadHelper.ThrowIfNotOnUIThread();
-        var queuedContext = PrepareQueuedPrompt(userPrompt);
+        var queuedContext = PrepareQueuedPrompt(userPrompt, reviewTarget);
         if (queuedContext is null)
         {
             return;
@@ -426,8 +440,9 @@ public sealed partial class VSCodexToolWindowViewModel : ReactiveObject, IDispos
 
     /// <summary>Prepares immutable state for one queued prompt.</summary>
     /// <param name="userPrompt">The user prompt.</param>
+    /// <param name="reviewTarget">An explicit review target for this run, if provided.</param>
     /// <returns>The prepared context, or <see langword="null"/> when no workspace is available.</returns>
-    private QueuedPromptContext? PrepareQueuedPrompt(string userPrompt)
+    private QueuedPromptContext? PrepareQueuedPrompt(string userPrompt, CodexReviewTarget? reviewTarget = null)
     {
         _workspace.RefreshWorkspaceIdentity();
         RaiseWorkspaceDisplayProperties();
@@ -442,6 +457,8 @@ public sealed partial class VSCodexToolWindowViewModel : ReactiveObject, IDispos
         ApplyCurrentWorkspaceToSession();
         string? threadId = ThreadId;
         var options = CreateRunOptions();
+        options.ReviewTarget = reviewTarget;
+        options.UseMultiAgentOrchestration &= reviewTarget is null;
         return new QueuedPromptContext
         {
             Prompt = userPrompt,
@@ -458,7 +475,7 @@ public sealed partial class VSCodexToolWindowViewModel : ReactiveObject, IDispos
             SelectedAgents = ApplyModelSelection(AgentRoles.Where((agent) => agent.IsEnabled)).ToList(),
             Skills = Skills.Where((skill) => skill.IsEnabled).ToList(),
             McpServers = McpServers.Where((server) => server.IsEnabled).ToList(),
-            Attachments = Attachments.ToList(),
+            Attachments = reviewTarget is null ? Attachments.ToList() : [],
             Options = options,
             SolutionContext = options.IncludeWorkspaceContext ? _workspace.CaptureSolutionContext() : null
         };
@@ -468,6 +485,7 @@ public sealed partial class VSCodexToolWindowViewModel : ReactiveObject, IDispos
     /// <returns>The run option snapshot.</returns>
     private CodexRunOptions CreateRunOptions()
     {
+        ExtensionSettings settings = _settingsStore.Current;
         string effectiveModel = EffectiveMainModel();
         CodexRunMode mode = Mode;
         string failoverModel = FailoverModel;
@@ -488,8 +506,10 @@ public sealed partial class VSCodexToolWindowViewModel : ReactiveObject, IDispos
                 effectiveModel,
                 SelectedReasoning),
             Verbosity = SelectedVerbosity,
+            ServiceTier = settings.DefaultServiceTier,
             ApprovalPolicy = approvalPolicy,
             SandboxMode = sandboxMode,
+            UseNativeCodexPermissions = settings.UseNativeCodexPermissions,
             Transport = transport,
             UseMultiAgentOrchestration = useAgents,
             MaxAgentConcurrency = agentConcurrency,

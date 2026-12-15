@@ -13,7 +13,7 @@ using VSCodex.Models;
 namespace VSCodex.Services;
 
 /// <summary>Coordinates SDK and CLI Codex transports.</summary>
-public sealed class CodexOrchestrator : ICodexOrchestrator, IThreadCatalogClient
+public sealed partial class CodexOrchestrator : ICodexOrchestrator, IThreadCatalogClient, IAccountStatusClient, IAccountLoginClient, IThreadGoalClient
 {
     /// <summary>Stores the prompt builder.</summary>
     private readonly PromptBuilder _promptBuilder = new();
@@ -52,6 +52,21 @@ public sealed class CodexOrchestrator : ICodexOrchestrator, IThreadCatalogClient
     public Task<JObject?> GetModelsAsync() => _sdk.GetModelsAsync();
 
     /// <inheritdoc />
+    public Task<string> ReadAccountStatusAsync() => _sdk is IAccountStatusClient accountClient
+        ? accountClient.ReadAccountStatusAsync()
+        : Task.FromResult("Account status requires the Codex app-server transport");
+
+    /// <inheritdoc />
+    public Task<JObject> StartAccountLoginAsync() => _sdk is IAccountLoginClient login
+        ? login.StartAccountLoginAsync()
+        : Task.FromException<JObject>(new NotSupportedException("Browser sign-in requires the Codex App Server."));
+
+    /// <inheritdoc />
+    public Task CancelAccountLoginAsync() => _sdk is IAccountLoginClient login
+        ? login.CancelAccountLoginAsync()
+        : Task.FromException(new NotSupportedException("Browser sign-in requires the Codex App Server."));
+
+    /// <inheritdoc />
     public Task<JObject> ListThreadsAsync(bool archived) => ThreadCatalog.ListThreadsAsync(archived);
 
     /// <inheritdoc />
@@ -68,6 +83,22 @@ public sealed class CodexOrchestrator : ICodexOrchestrator, IThreadCatalogClient
     /// <returns>A task whose result contains the run result.</returns>
     public async Task<CodexRunResult> RunAsync(CodexRunRequest request)
     {
+        if (!request.Options.UseNativeCodexPermissions && !ApprovalPolicyRules.IsSupported(request.Options.ApprovalPolicy))
+        {
+            throw new InvalidOperationException(ApprovalPolicyRules.UnsupportedMessage(request.Options.ApprovalPolicy));
+        }
+
+        if (request.Options.ReviewTarget is not null)
+        {
+            if (request.Options.Transport == CodexTransportKind.CliFallback)
+            {
+                throw new NotSupportedException("Switch to Codex App Server to run /review.");
+            }
+
+            _isCliActive = false;
+            return await _sdk.RunAsync(request).ConfigureAwait(false);
+        }
+
         CodexRunRequest enrichedRequest = EnrichRequest(request);
         _isCliActive = request.Options.Transport == CodexTransportKind.CliFallback;
         if (request.Options.Transport == CodexTransportKind.CliFallback)
@@ -103,10 +134,13 @@ public sealed class CodexOrchestrator : ICodexOrchestrator, IThreadCatalogClient
     /// <param name="threadId">The thread identifier.</param>
     /// <param name="prompt">The steering prompt.</param>
     /// <returns>A task that completes after steering.</returns>
-    public async Task SteerAsync(string threadId, string prompt)
+    public Task SteerAsync(string threadId, string prompt) => SteerAsync(threadId, prompt, []);
+
+    /// <inheritdoc />
+    public async Task SteerAsync(string threadId, string prompt, IReadOnlyList<CodexAttachment> attachments)
     {
         ICodexClient active = _isCliActive ? _cli : _sdk;
-        _ = await active.SteerAsync(threadId, prompt).ConfigureAwait(continueOnCapturedContext: false);
+        _ = await active.SteerAsync(threadId, prompt, attachments).ConfigureAwait(continueOnCapturedContext: false);
     }
 
     /// <summary>Interrupts an active SDK turn.</summary>
@@ -166,6 +200,7 @@ public sealed class CodexOrchestrator : ICodexOrchestrator, IThreadCatalogClient
             Profile = source.Profile,
             ApprovalPolicy = source.ApprovalPolicy,
             SandboxMode = source.SandboxMode,
+            UseNativeCodexPermissions = source.UseNativeCodexPermissions,
             Mode = source.Mode,
             Transport = source.Transport,
             IncludeWorkspaceContext = source.IncludeWorkspaceContext,

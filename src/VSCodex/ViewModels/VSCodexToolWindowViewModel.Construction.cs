@@ -3,6 +3,7 @@
 // See the LICENSE file in the project root for full license information.
 
 using System.Diagnostics.CodeAnalysis;
+using ReactiveUI.Binding.Reactive;
 
 namespace VSCodex.ViewModels;
 
@@ -211,8 +212,8 @@ public sealed partial class VSCodexToolWindowViewModel
         BeginRenameHistoryCommand = ReactiveCommand.Create<SessionHistoryItem>(
             BeginRenameHistoryItem,
             outputScheduler: _uiScheduler);
-        SaveRenameHistoryCommand = ReactiveCommand.Create<SessionHistoryItem>(
-            SaveRenameHistoryItem,
+        SaveRenameHistoryCommand = ReactiveCommand.CreateFromTask<SessionHistoryItem>(
+            SaveRenameHistoryItemAsync,
             outputScheduler: _uiScheduler);
         CancelRenameHistoryCommand = ReactiveCommand.Create<SessionHistoryItem>(
             CancelRenameHistoryItem,
@@ -287,6 +288,8 @@ public sealed partial class VSCodexToolWindowViewModel
         nameof(AddMcpUrlServerCommand),
         nameof(RemoveMcpServerCommand),
         nameof(SaveMcpServersCommand),
+        nameof(ImportMcpServersCommand),
+        nameof(ExportMcpServersCommand),
         nameof(CreateSkillCommand),
         nameof(SaveSkillsCommand),
         nameof(AddSkillRootCommand),
@@ -340,7 +343,7 @@ public sealed partial class VSCodexToolWindowViewModel
     [MemberNotNull(nameof(SelectMcpServerCommand), nameof(SelectMcpToolCommand))]
     [MemberNotNull(nameof(InsertMcpToolCommand), nameof(AddMcpStdioServerCommand))]
     [MemberNotNull(nameof(AddMcpUrlServerCommand), nameof(RemoveMcpServerCommand))]
-    [MemberNotNull(nameof(SaveMcpServersCommand), nameof(CreateSkillCommand))]
+    [MemberNotNull(nameof(SaveMcpServersCommand), nameof(ImportMcpServersCommand), nameof(ExportMcpServersCommand), nameof(CreateSkillCommand))]
     [MemberNotNull(nameof(SaveSkillsCommand), nameof(AddSkillRootCommand))]
     [MemberNotNull(nameof(OpenSkillsFolderCommand), nameof(OpenCodexConfigCommand))]
     private void InitializeMcpAndSkillCommands()
@@ -368,6 +371,8 @@ public sealed partial class VSCodexToolWindowViewModel
             RemoveMcpServer,
             outputScheduler: _uiScheduler);
         SaveMcpServersCommand = ReactiveCommand.Create(SaveMcpServers, canEdit, _uiScheduler);
+        ImportMcpServersCommand = ReactiveCommand.Create(ImportMcpServers, canEdit, _uiScheduler);
+        ExportMcpServersCommand = ReactiveCommand.Create(ExportMcpServers, canEdit, _uiScheduler);
         CreateSkillCommand = ReactiveCommand.Create(
             CreateSkill,
             this.WhenAnyValue(

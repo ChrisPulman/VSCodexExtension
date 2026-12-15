@@ -38,6 +38,7 @@ internal sealed class OpenVSCodexToolWindowCommand
 
         AddCommand(commandService, CodexCommandIds.OpenToolWindowCommandId, ExecuteOpenToolWindow, QueryOpenToolWindowCommandStatus);
         AddCommand(commandService, CodexCommandIds.OpenOptionsCommandId, ExecuteOpenSettings);
+        AddCommand(commandService, CodexCommandIds.OpenWorkspaceTerminalCommandId, ExecuteOpenWorkspaceTerminal);
         AddCommand(commandService, CodexCommandIds.AskCodexCommandId, ExecuteAskCodex, QueryEditorContextCommandStatus);
         AddCommand(commandService, CodexCommandIds.ExplainSelectionCommandId, ExecuteExplainSelection, QueryEditorContextCommandStatus);
         AddCommand(commandService, CodexCommandIds.FixSelectionCommandId, ExecuteFixSelection, QueryEditorContextCommandStatus);
@@ -111,9 +112,24 @@ internal sealed class OpenVSCodexToolWindowCommand
         RunVSCodexCommand(() => OpenToolWindowAsync());
     }
 
-    /// <summary>Executes open Settings.</summary>
+    /// <summary>Opens the current workspace terminal.</summary>
     /// <param name="sender">The sender.</param>
     /// <param name="e">The e.</param>
+    private void ExecuteOpenWorkspaceTerminal(object sender, EventArgs e)
+    {
+        ThreadHelper.ThrowIfNotOnUIThread();
+        RunVSCodexCommand(() =>
+        {
+            var workspace = new WorkspaceContextService(_package);
+            workspace.RefreshWorkspaceIdentity();
+            WorkspaceTerminalService.Open(workspace.CurrentWorkspaceRoot);
+            return Task.CompletedTask;
+        });
+    }
+
+    /// <summary>Opens extension settings.</summary>
+    /// <param name="sender">The command sender.</param>
+    /// <param name="e">The command event.</param>
     private void ExecuteOpenSettings(object sender, EventArgs e)
     {
         ThreadHelper.ThrowIfNotOnUIThread();

@@ -67,4 +67,10 @@ public sealed class CodexRunOptions : ReactiveObject
 
     /// <summary>Gets or sets the budget Model.</summary>
     public string BudgetModel { get; set; } = string.Empty;
+
+    /// <summary>Gets or sets whether the installed Codex applies its configured permission profile.</summary>
+    internal bool UseNativeCodexPermissions { get; set; }
+
+    /// <summary>Gets or sets the explicit App Server review target for this run.</summary>
+    internal CodexReviewTarget? ReviewTarget { get; set; }
 }

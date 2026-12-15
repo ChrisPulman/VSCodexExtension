@@ -140,7 +140,8 @@ public sealed partial class VSCodexToolWindowViewModel
 
     /// <summary>Saves rename History Item.</summary>
     /// <param name="item">The item.</param>
-    private void SaveRenameHistoryItem(SessionHistoryItem item)
+    /// <returns>The asynchronous operation.</returns>
+    private async Task SaveRenameHistoryItemAsync(SessionHistoryItem item)
     {
         if (item is null)
         {
@@ -160,6 +161,32 @@ public sealed partial class VSCodexToolWindowViewModel
             Status = "VSCodex history item could not be renamed";
             RefreshHistory();
             return;
+        }
+
+        string? targetThread = loaded.ThreadId;
+        if (!string.IsNullOrWhiteSpace(targetThread))
+        {
+            try
+            {
+                if (Transport == CodexTransportKind.CliFallback || _codex is not IThreadControlClient controls)
+                {
+                    throw new NotSupportedException("Server thread rename requires the Codex app-server transport.");
+                }
+
+                await controls.RenameThreadAsync(targetThread!, title);
+            }
+            catch (Exception exception)
+            {
+                Status = $"Could not rename server thread: {exception.Message}";
+                return;
+            }
+
+            // Re-read after awaiting so deletion or another local edit cannot be overwritten.
+            loaded = _sessionStore.Load(item.Id);
+            if (loaded is null || !string.Equals(loaded.ThreadId, targetThread, StringComparison.Ordinal))
+            {
+                return;
+            }
         }
 
         loaded.Title = title;

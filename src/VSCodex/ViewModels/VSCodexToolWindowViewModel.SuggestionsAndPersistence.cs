@@ -139,9 +139,11 @@ public sealed partial class VSCodexToolWindowViewModel
     {
         return
         [
+            new() { Kind = ActionText, DisplayText = "/goal", Detail = "Set an objective, or use /goal status, pause, resume, clear", InsertText = "/goal " },
+            new() { Kind = ActionText, DisplayText = "/compact", Detail = "Request compaction of the current server thread", InsertText = "/compact" },
+            new() { Kind = ActionText, DisplayText = "/review", Detail = "Review uncommitted changes, a branch, or a commit", InsertText = "/review" },
             new() { Kind = ActionText, DisplayText = "/explain", Detail = "Explain selected code or active editor context", InsertText = "/explain " },
             new() { Kind = ActionText, DisplayText = "/fix", Detail = "Fix selected code with the smallest safe change", InsertText = "/fix " },
-            new() { Kind = ActionText, DisplayText = "/review", Detail = "Review selected code for bugs and risks", InsertText = "/review " },
             new() { Kind = ActionText, DisplayText = "/optimize", Detail = "Optimize selected code without changing behavior", InsertText = "/optimize " },
             new() { Kind = ActionText, DisplayText = "/docs", Detail = "Generate or improve comments and documentation", InsertText = "/docs " },
             new() { Kind = ActionText, DisplayText = "/test", Detail = "Create focused tests for selected code", InsertText = "/test " },
