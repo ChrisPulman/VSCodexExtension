@@ -102,7 +102,10 @@ public sealed class CodexCliClient(ISettingsStore settings) : ICodexClient
     /// <param name="threadId">The thread identifier.</param>
     /// <param name="prompt">The steering prompt.</param>
     /// <returns>A failed task.</returns>
-    public Task<JObject> SteerAsync(string threadId, string prompt)
+    public Task<JObject> SteerAsync(string threadId, string prompt) => SteerAsync(threadId, prompt, []);
+
+    /// <inheritdoc />
+    public Task<JObject> SteerAsync(string threadId, string prompt, IReadOnlyList<CodexAttachment> attachments)
     {
         return Task.FromException<JObject>(new NotSupportedException("The Codex CLI fallback does not support steering an active turn."));
     }
@@ -186,20 +189,6 @@ public sealed class CodexCliClient(ISettingsStore settings) : ICodexClient
         return quoted.Append('\\', slashes * EscapeMultiplier).Append('\"').ToString();
     }
 
-    /// <summary>Converts an approval policy to a CLI setting.</summary>
-    /// <param name="policy">The policy.</param>
-    /// <returns>The CLI approval setting.</returns>
-    private string ToCliApproval(ApprovalPolicy policy)
-    {
-        return policy switch
-        {
-            ApprovalPolicy.Untrusted => "untrusted",
-            ApprovalPolicy.OnFailure => "on-failure",
-            ApprovalPolicy.Never => "never",
-            _ => "on-request"
-        };
-    }
-
     /// <summary>Converts a sandbox mode to a CLI setting.</summary>
     /// <param name="sandboxMode">The sandbox mode.</param>
     /// <returns>The CLI sandbox setting.</returns>
@@ -274,17 +263,21 @@ public sealed class CodexCliClient(ISettingsStore settings) : ICodexClient
             _ = arguments.Append("--profile ").Append(Quote(request.Options.Profile)).Append(' ');
         }
 
-        _ = arguments.Append("--config ")
-            .Append(Quote($"approval_policy={ToCliApproval(request.Options.ApprovalPolicy)}"))
-            .Append(' ');
-        if (!string.IsNullOrWhiteSpace(reasoningEffort))
+        if (!request.Options.UseNativeCodexPermissions)
         {
             _ = arguments.Append("--config ")
-                .Append(Quote($"model_reasoning_effort={reasoningEffort}"))
-                .Append(' ');
+                .Append(Quote($"approval_policy={ApprovalPolicyRules.ToTransportValue(request.Options.ApprovalPolicy)}"))
+                .Append(" --sandbox ").Append(ToCliSandbox(request.Options.SandboxMode)).Append(' ');
         }
 
-        _ = arguments.Append("--sandbox ").Append(ToCliSandbox(request.Options.SandboxMode)).Append(' ');
+        if (string.IsNullOrWhiteSpace(reasoningEffort))
+        {
+            return;
+        }
+
+        _ = arguments.Append("--config ")
+            .Append(Quote($"model_reasoning_effort={reasoningEffort}"))
+            .Append(' ');
     }
 
     /// <summary>Appends workspace-related CLI arguments.</summary>

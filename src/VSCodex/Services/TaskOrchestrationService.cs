@@ -421,6 +421,7 @@ public sealed class TaskOrchestrationService(ISettingsStore settings, ICodexOrch
             Profile = source.Profile,
             ApprovalPolicy = source.ApprovalPolicy,
             SandboxMode = source.SandboxMode,
+            UseNativeCodexPermissions = source.UseNativeCodexPermissions,
             Mode = source.Mode,
             Transport = source.Transport,
             IncludeWorkspaceContext = source.IncludeWorkspaceContext,

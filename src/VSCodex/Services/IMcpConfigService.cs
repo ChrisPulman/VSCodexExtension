@@ -23,6 +23,16 @@ public interface IMcpConfigService
     /// <param name="servers">The servers.</param>
     void Save(IEnumerable<McpServerDefinition> servers);
 
+    /// <summary>Reads standard mcpServers JSON into editable drafts.</summary>
+    /// <param name="json">The interchange document.</param>
+    /// <returns>The imported drafts.</returns>
+    IReadOnlyList<McpServerDefinition> ImportJson(string json);
+
+    /// <summary>Exports editable server drafts as standard mcpServers JSON.</summary>
+    /// <param name="servers">The drafts to export.</param>
+    /// <returns>The interchange document.</returns>
+    string ExportJson(IEnumerable<McpServerDefinition> servers);
+
     /// <summary>Creates template.</summary>
     /// <param name="transportType">The transport Type.</param>
     /// <returns>The create Template result.</returns>

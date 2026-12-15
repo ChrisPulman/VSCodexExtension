@@ -9,6 +9,18 @@ namespace VSCodex.Tests;
 /// <summary>Verifies the current Codex application model and effort catalog.</summary>
 public sealed class CodexModelCatalogTests
 {
+    /// <summary>Stores the current Astra model identifier.</summary>
+    private const string Gpt63Astra = "gpt-6.3-astra";
+
+    /// <summary>Stores the current Sol model identifier.</summary>
+    private const string Gpt62Sol = "gpt-6.2-sol";
+
+    /// <summary>Stores the preceding Astra model identifier.</summary>
+    private const string Gpt62Astra = "gpt-6.2-astra";
+
+    /// <summary>Stores the current Terra model identifier.</summary>
+    private const string Gpt61Terra = "gpt-6.1-terra";
+
     /// <summary>Stores the current Sol model identifier.</summary>
     private const string Gpt61Sol = "gpt-6.1-sol";
 
@@ -56,19 +68,20 @@ public sealed class CodexModelCatalogTests
     [Test]
     public async Task Current_models_match_the_Codex_application_catalog()
     {
-        await Assert.That(CodexModelCatalog.DefaultModel).IsEqualTo(Gpt61Sol);
-        await Assert.That(CodexModelCatalog.DefaultFailoverModel).IsEqualTo(Gpt6Sol);
+        await Assert.That(CodexModelCatalog.DefaultModel).IsEqualTo(Gpt62Sol);
+        await Assert.That(CodexModelCatalog.DefaultFailoverModel).IsEqualTo(Gpt61Terra);
         await Assert.That(CodexModelCatalog.DefaultBudgetModel).IsEqualTo(Gpt6Luna);
         await Assert.That(CodexModelCatalog.DefaultReasoningEffort).IsEqualTo(MediumEffort);
         await Assert.That(CodexModelCatalog.SupportedModels).IsEquivalentTo(
             [
+                Gpt63Astra,
+                Gpt62Sol,
+                Gpt62Astra,
+                Gpt61Terra,
                 Gpt61Sol,
                 Gpt6Astra,
                 Gpt6Sol,
-                Gpt6Luna,
-                Gpt56Sol,
-                Gpt56Terra,
-                Gpt56Luna
+                Gpt6Luna
             ],
             CollectionOrdering.Matching);
     }
@@ -78,6 +91,10 @@ public sealed class CodexModelCatalogTests
     /// <param name="maximum">The greatest offline reasoning effort.</param>
     /// <returns>The asynchronous assertions.</returns>
     [Test]
+    [Arguments(Gpt63Astra, "persistent")]
+    [Arguments(Gpt62Sol, UltraEffort)]
+    [Arguments(Gpt62Astra, UltraEffort)]
+    [Arguments(Gpt61Terra, UltraEffort)]
     [Arguments(Gpt61Sol, UltraEffort)]
     [Arguments(Gpt6Astra, UltraEffort)]
     [Arguments(Gpt6Sol, UltraEffort)]
@@ -85,7 +102,7 @@ public sealed class CodexModelCatalogTests
     public async Task Current_generation_efforts_are_model_aware(string model, string maximum)
     {
         await Assert.That(CodexModelCatalog.GetReasoningEfforts(model).Last()).IsEqualTo(maximum);
-        await Assert.That(CodexModelCatalog.ResolveReasoningEffort(model, UltraEffort)).IsEqualTo(maximum);
+        await Assert.That(CodexModelCatalog.ResolveReasoningEffort(model, "persistent")).IsEqualTo(maximum);
     }
 
     /// <summary>Verifies that Sol, Terra, and Luna expose their current effort limits.</summary>
@@ -139,6 +156,10 @@ public sealed class CodexModelCatalogTests
         await Assert.That(CodexModelCatalog.IsLegacyModel(Gpt53CodexSpark)).IsTrue();
         await Assert.That(CodexModelCatalog.IsSupportedModel(Gpt55)).IsFalse();
         await Assert.That(CodexModelCatalog.IsShippedModel(Gpt55)).IsTrue();
+        await Assert.That(CodexModelCatalog.IsSupportedModel(Gpt56Sol)).IsFalse();
+        await Assert.That(CodexModelCatalog.IsShippedModel(Gpt56Sol)).IsTrue();
+        await Assert.That(CodexModelCatalog.IsSupportedModel(Gpt56Terra)).IsFalse();
+        await Assert.That(CodexModelCatalog.IsShippedModel(Gpt56Terra)).IsTrue();
     }
 
     /// <summary>Verifies safe defaults for missing and unknown catalog values.</summary>

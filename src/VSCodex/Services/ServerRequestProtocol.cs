@@ -31,12 +31,32 @@ public static class ServerRequestProtocol
     /// <returns>The operation result.</returns>
     public static JObject CreateResult(string method, bool approve, JObject? content, bool cancel)
     {
-        string decision = approve ? "accept" : "decline";
-        if (!method.Equals("mcpServer/elicitation/request", StringComparison.Ordinal))
+        if (method == "item/tool/requestUserInput")
         {
-            return new JObject { [nameof(decision)] = decision };
+            return CreateStructuredResult(approve && !cancel, content, new JObject { ["answers"] = new JObject() });
         }
 
+        if (method == "item/permissions/requestApproval")
+        {
+            return CreateStructuredResult(approve && !cancel, content, new JObject { ["permissions"] = new JObject(), ["scope"] = "turn" });
+        }
+
+        if (!method.Equals("mcpServer/elicitation/request", StringComparison.Ordinal))
+        {
+            return new JObject { ["decision"] = approve ? "accept" : "decline" };
+        }
+
+        return CreateElicitationResult(approve, content, cancel);
+    }
+
+    /// <summary>Builds the MCP elicitation response.</summary>
+    /// <param name="approve">Whether to accept.</param>
+    /// <param name="content">The form content.</param>
+    /// <param name="cancel">Whether to cancel.</param>
+    /// <returns>The elicitation response.</returns>
+    private static JObject CreateElicitationResult(bool approve, JObject? content, bool cancel)
+    {
+        string decision = approve ? "accept" : "decline";
         JToken responseContent = JValue.CreateNull();
         if (approve && !cancel)
         {
@@ -45,4 +65,11 @@ public static class ServerRequestProtocol
 
         return new JObject { ["action"] = cancel ? "cancel" : decision, [nameof(content)] = responseContent };
     }
+
+    /// <summary>Copies an explicit response or returns the empty grant.</summary>
+    /// <param name="approve">Whether the user submitted the form.</param>
+    /// <param name="content">The validated form response.</param>
+    /// <param name="empty">The declined response.</param>
+    /// <returns>The structured response.</returns>
+    private static JObject CreateStructuredResult(bool approve, JObject? content, JObject empty) => approve && content is not null ? (JObject)content.DeepClone() : empty;
 }

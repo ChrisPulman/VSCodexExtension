@@ -2,6 +2,14 @@
 
 Audit date: 2026-10-23. This is an implementation assessment and proposal, not a declaration of full parity. The five open issues now have source fixes and automated regression coverage; native IDE acceptance remains incomplete. See [issue resolution and validation](ISSUE-RESOLUTION.md).
 
+## December 2026 integration update
+
+VSCodex now supports screenshot paste and individual removal, image input on App Server turns and follow-up guidance, structured CLI command and file activity, read-only account status, and typed App Server questions and permission grants. It clears request prompts when the server resolves them. `/goal <objective>`, `/goal status`, `/goal pause`, `/goal resume`, and `/goal clear` act on the current App Server conversation. Start a conversation before setting a goal. Account login continues through the Codex CLI. [App Server protocol](https://learn.chatgpt.com/docs/app-server)
+
+The bundled model catalog includes GPT-6.3 Astra, GPT-6.2 Sol and Astra, and GPT-6.1 Terra. Runtime discovery remains authoritative for model availability and supported reasoning levels. [Current Codex models](https://learn.chatgpt.com/docs/models)
+
+Full parity and exhaustive native acceptance remain open. Local integration gaps include account login and cancellation in Visual Studio, live plan and token-usage events, broader review and diff tools, independently isolated agent worktrees, and interactive terminal sessions. The current acceptance run covers clipboard and text paste, individual removal, clear-all, and submission to a local bridge fixture in Visual Studio 2026 Insiders. Live account and model execution, the remaining native workflows, and Visual Studio 2022 runtime acceptance require separate verification. [Current desktop features](https://learn.chatgpt.com/docs/features)
+
 ## Integration boundary
 
 The extension already runs a local Codex app-server through `Resources/codex-bridge.mjs`, with SDK and CLI fallback paths. Keep this foundation. OpenAI recommends app-server for product integrations requiring persistent conversations, streamed activity, interruption, tools, and approval handling; the application owns its surrounding workflow and UI. [OpenAI integration guidance](https://developers.openai.com/blog/codex-as-a-platform)

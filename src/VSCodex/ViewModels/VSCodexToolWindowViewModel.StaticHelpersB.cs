@@ -263,6 +263,7 @@ public sealed partial class VSCodexToolWindowViewModel
     private static bool IsApprovalRequest(string method)
     {
         return method.EndsWith("/requestApproval", StringComparison.Ordinal)
+            || method.Equals("item/tool/requestUserInput", StringComparison.Ordinal)
             || method.Equals("mcpServer/elicitation/request", StringComparison.Ordinal);
     }
 

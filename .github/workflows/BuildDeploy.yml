@@ -18,7 +18,7 @@ concurrency:
 env:
   CONFIGURATION: Release
   SIMPLYSIGN_URL: https://files.certum.eu/software/SimplySignDesktop/Windows/9.4.3.90/SimplySignDesktop-9.4.3.90-64-bit-en.msi
-  SIGN_CLI_VERSION: 0.9.1-beta.26330.1
+  SAFESIGN_VERSION: 1.5.0
 
 jobs:
   build:
@@ -167,17 +167,17 @@ jobs:
           simplysign-url: ${{ env.SIMPLYSIGN_URL }}
           capture-diagnostics: false
 
-      - name: Install Microsoft Sign CLI
-        id: sign-cli
+      - name: Install SafeSign
+        id: safesign
         shell: pwsh
         run: |
-          $toolDirectory = Join-Path $env:RUNNER_TEMP 'sign-cli'
-          dotnet tool install --tool-path $toolDirectory sign --version $env:SIGN_CLI_VERSION
+          $toolDirectory = Join-Path $env:RUNNER_TEMP 'safesign'
+          dotnet tool install --tool-path $toolDirectory safesign --version $env:SAFESIGN_VERSION
           if ($LASTEXITCODE -ne 0) {
-            throw 'Microsoft Sign CLI installation failed.'
+            throw 'SafeSign installation failed.'
           }
 
-          "path=$(Join-Path $toolDirectory 'sign.exe')" |
+          "path=$(Join-Path $toolDirectory 'safesign.exe')" |
             Out-File -FilePath $env:GITHUB_OUTPUT -Encoding utf8 -Append
 
       - name: Sign VSIX with the Certum cloud certificate
@@ -187,7 +187,7 @@ jobs:
           CERTUM_CERT_THUMBPRINT: ${{ secrets.CERTUM_CERT_THUMBPRINT }}
           CERTUM_CERT_FINGERPRINT: ${{ secrets.CERTUM_CERT_FINGERPRINT }}
           EXPECTED_UNSIGNED_VSIX_SHA256: ${{ needs.build.outputs.vsix_sha256 }}
-          SIGN_CLI_PATH: ${{ steps.sign-cli.outputs.path }}
+          SAFESIGN_PATH: ${{ steps.safesign.outputs.path }}
           UNSIGNED_VSIX_PATH: ${{ github.workspace }}/output/unsigned/VSCodex.vsix
         run: |
           $expectedThumbprint = (
@@ -244,7 +244,7 @@ jobs:
 
           $rsa = [Security.Cryptography.X509Certificates.RSACertificateExtensions]::GetRSAPublicKey($certificate)
           if ($null -eq $rsa) {
-            throw 'Microsoft Sign CLI requires an RSA code-signing certificate.'
+            throw 'SafeSign VSIX signing requires an RSA code-signing certificate.'
           }
           $rsa.Dispose()
 
@@ -263,19 +263,13 @@ jobs:
           New-Item -ItemType Directory -Path $signedDirectory -Force | Out-Null
           $signedVsix = Join-Path $signedDirectory 'VSCodex.vsix'
 
-          & $env:SIGN_CLI_PATH code certificate-store $unsignedVsix `
-            -cfp $actualFingerprint `
-            -d 'VSCodex VSIX' `
-            -u 'https://github.com/ChrisPulman/VSCodexExtension' `
-            -fd sha256 `
-            -t 'http://time.certum.pl/' `
-            -td sha256 `
-            -o $signedVsix
-          if ($LASTEXITCODE -ne 0) {
-            throw 'Microsoft Sign CLI failed to sign the VSIX.'
-          }
+          .\scripts\sign-vsix.ps1 `
+            -SafeSignPath $env:SAFESIGN_PATH `
+            -UnsignedVsixPath $unsignedVsix `
+            -SignedVsixPath $signedVsix `
+            -CertificateFingerprint $actualFingerprint
           if (-not (Test-Path -LiteralPath $signedVsix -PathType Leaf)) {
-            throw "Microsoft Sign CLI did not produce the expected VSIX: $signedVsix"
+            throw "SafeSign did not produce the expected VSIX: $signedVsix"
           }
 
           "signed_path=$signedVsix" |

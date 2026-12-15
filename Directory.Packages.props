@@ -1,27 +1,30 @@
 <Project>
   <PropertyGroup>
     <ManagePackageVersionsCentrally>true</ManagePackageVersionsCentrally>
-    <CPReactiveMemoryMcpServerVersion>1.1.2</CPReactiveMemoryMcpServerVersion>
-    <StyleSharpAnalyzersVersion>5.2.0</StyleSharpAnalyzersVersion>
+    <CPReactiveMemoryMcpServerVersion>1.2.0</CPReactiveMemoryMcpServerVersion>
+    <StyleSharpAnalyzersVersion>5.6.1</StyleSharpAnalyzersVersion>
   </PropertyGroup>
 
   <ItemGroup>
-    <PackageVersion Include="Microsoft.Testing.Platform" Version="2.5.2" />
+    <PackageVersion Include="Microsoft.Testing.Platform" Version="2.5.3" />
     <PackageVersion Include="Microsoft.Testing.Extensions.CodeCoverage" Version="18.12.0" />
-    <PackageVersion Include="Microsoft.Bcl.TimeProvider" Version="10.0.15" />
+    <PackageVersion Include="Microsoft.Bcl.TimeProvider" Version="11.0.1" />
+    <!-- Compile against the Visual Studio 2022 SDK APIs supported by both IDE versions. -->
     <PackageVersion Include="Microsoft.VisualStudio.SDK" Version="17.14.40265" />
-    <PackageVersion Include="Microsoft.VSSDK.BuildTools" Version="18.5.40034" />
+    <!-- Newer tested builds fail in CreatePkgDef when loading the extension's reference assemblies. -->
+    <PackageVersion Include="Microsoft.VSSDK.BuildTools" Version="18.9.595" />
     <PackageVersion Include="Newtonsoft.Json" Version="13.0.4" />
-    <PackageVersion Include="NuGet.Versioning" Version="8.0.0" />
-    <PackageVersion Include="ReactiveUI.Reactive" Version="26.0.1" />
-    <PackageVersion Include="ReactiveUI.Primitives.Wpf.Reactive" Version="9.0.0" />
-    <PackageVersion Include="ReactiveUI.Wpf.Reactive" Version="26.0.1" />
-    <PackageVersion Include="Roslynator.Analyzers" Version="5.0.1" />
+    <PackageVersion Include="NuGet.Versioning" Version="8.0.1" />
+    <PackageVersion Include="ReactiveUI.Reactive" Version="28.1.0" />
+    <PackageVersion Include="ReactiveUI.Primitives.Wpf.Reactive" Version="11.1.0" />
+    <PackageVersion Include="ReactiveUI.Wpf.Reactive" Version="28.1.0" />
+    <PackageVersion Include="Roslynator.Analyzers" Version="5.1.0" />
     <PackageVersion Include="StyleSharp.Analyzers" Version="$(StyleSharpAnalyzersVersion)" />
     <PackageVersion Include="System.Reactive" Version="7.0.0" />
-    <PackageVersion Include="TUnit" Version="1.76.0" />
+    <PackageVersion Include="TUnit" Version="1.93.0" />
+    <PackageVersion Include="Tomlyn.Signed" Version="2.11.2" />
     <PackageVersion Include="CP.Nuke.BuildTools" Version="3.0.2" />
     <PackageVersion Include="Nuke.Common" Version="10.1.0" />
-    <PackageVersion Include="System.Security.Cryptography.Xml" Version="10.0.15" />
+    <PackageVersion Include="System.Security.Cryptography.Xml" Version="11.0.1" />
   </ItemGroup>
 </Project>

@@ -34,6 +34,9 @@ public sealed class McpServerDefinition : ReactiveObject
     /// <summary>Stores the url.</summary>
     private string _url = string.Empty;
 
+    /// <summary>Gets or sets advanced configuration retained during editing and interchange.</summary>
+    public object? Configuration { get; set; }
+
     /// <summary>Gets or sets the name.</summary>
     public string Name { get => _name; set => this.RaiseAndSetIfChanged(ref _name, value ?? string.Empty); }
 

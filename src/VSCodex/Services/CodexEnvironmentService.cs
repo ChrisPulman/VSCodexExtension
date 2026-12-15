@@ -32,7 +32,7 @@ public sealed class CodexEnvironmentService : ICodexEnvironmentService
     private const string CodexCLIFallbackText = "Codex CLI fallback";
 
     /// <summary>Named string used by this type.</summary>
-    private const string CodexSDKText = "Codex SDK";
+    private const string CodexSDKText = "Codex runtime";
 
     /// <summary>Defines the npm executable name.</summary>
     private const string NpmExecutableName = "npm";
@@ -146,10 +146,17 @@ public sealed class CodexEnvironmentService : ICodexEnvironmentService
     /// <returns>The Node.js executable path.</returns>
     internal static string ResolveNodePath(string configuredPath)
     {
-        return ResolveExecutable(
-            configuredPath,
-            "node.exe",
-            Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), "nodejs", "node.exe"));
+        const string defaultExecutable = "node.exe";
+        string installed = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), "nodejs", defaultExecutable);
+        string resolved = ResolveExecutable(configuredPath, defaultExecutable, installed);
+        if (!string.Equals(resolved, "node", StringComparison.OrdinalIgnoreCase) &&
+            !string.Equals(resolved, defaultExecutable, StringComparison.OrdinalIgnoreCase))
+        {
+            return resolved;
+        }
+
+        string ideNode = Path.GetFullPath(Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "..", "..", "MSBuild", "Microsoft", "VisualStudio", "NodeJs", defaultExecutable));
+        return File.Exists(ideNode) ? ideNode : resolved;
     }
 
     /// <summary>Creates process start information.</summary>

@@ -20,6 +20,9 @@ internal sealed class CodexCliJsonParser(string? threadId = null)
     /// <summary>Defines an item completion event.</summary>
     private const string ItemCompleted = "item.completed";
 
+    /// <summary>Defines a command execution item.</summary>
+    private const string CommandExecution = "command_execution";
+
     /// <summary>Defines the item event prefix length.</summary>
     private const int ItemPrefixLength = 5;
 
@@ -67,6 +70,25 @@ internal sealed class CodexCliJsonParser(string? threadId = null)
         }
 
         return events;
+    }
+
+    /// <summary>Appends every file change from a public exec patch item.</summary>
+    /// <param name="description">The activity description.</param>
+    /// <param name="changes">The changed files.</param>
+    private static void AppendFileChanges(StringBuilder description, JArray? changes)
+    {
+        if (changes is null)
+        {
+            return;
+        }
+
+        foreach (JToken change in changes)
+        {
+            if (change is JObject file)
+            {
+                _ = description.AppendLine().Append(file.Value<string>("kind")).Append(": ").Append(file.Value<string>("path"));
+            }
+        }
     }
 
     /// <summary>Maps one structured event.</summary>
@@ -130,6 +152,12 @@ internal sealed class CodexCliJsonParser(string? threadId = null)
     private void ParseItem(JObject? item, string type, string line, List<CodexEvent> events)
     {
         string itemType = item?.Value<string>("type") ?? "item";
+        if (item is not null && itemType is CommandExecution or "file_change")
+        {
+            ParseActivityItem(item, itemType, line, events);
+            return;
+        }
+
         if (itemType != "agent_message" || item is null)
         {
             events.Add(CreateEvent(ProgressType, $"Codex {type.Remove(0, ItemPrefixLength)} {itemType}", line));
@@ -137,6 +165,44 @@ internal sealed class CodexCliJsonParser(string? threadId = null)
         }
 
         ParseAssistantItem(item, type, line, events);
+    }
+
+    /// <summary>Projects typed exec activity while retaining the complete protocol payload.</summary>
+    /// <param name="item">The activity item.</param>
+    /// <param name="itemType">The public exec item type.</param>
+    /// <param name="line">The raw event.</param>
+    /// <param name="events">The resulting UI events.</param>
+    private void ParseActivityItem(JObject item, string itemType, string line, List<CodexEvent> events)
+    {
+        string status = item.Value<string>("status") ?? string.Empty;
+        string message;
+        if (itemType == CommandExecution)
+        {
+            string command = item.Value<string>("command") ?? string.Empty;
+            string output = item.Value<string>("aggregated_output") ?? string.Empty;
+            int? exitCode = item.Value<int?>("exit_code");
+            message = $"{command}{Environment.NewLine}Status: {status}";
+            if (exitCode.HasValue)
+            {
+                message += $"{Environment.NewLine}Exit code: {exitCode.Value}";
+            }
+
+            if (!string.IsNullOrEmpty(output))
+            {
+                message += Environment.NewLine + output;
+            }
+        }
+        else
+        {
+            var description = new StringBuilder($"Status: {status}");
+            AppendFileChanges(description, item["changes"] as JArray);
+
+            message = description.ToString();
+        }
+
+        CodexEvent activity = CreateEvent(itemType == CommandExecution ? "command-execution" : "file-change", message, line);
+        activity.OperationId = item.Value<string>("id");
+        events.Add(activity);
     }
 
     /// <summary>Accumulates an assistant message.</summary>

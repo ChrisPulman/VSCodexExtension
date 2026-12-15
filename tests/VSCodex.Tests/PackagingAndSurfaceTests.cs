@@ -19,6 +19,9 @@ public sealed class PackagingAndSurfaceTests
     /// <summary>The packaged bridge source path.</summary>
     private const string BridgeRelativePath = "src/VSCodex/Resources/codex-bridge.mjs";
 
+    /// <summary>The native tool window markup.</summary>
+    private const string ToolWindowMarkup = "src/VSCodex/Views/VSCodexToolWindowControl.xaml";
+
     /// <summary>Path to the view-model source files.</summary>
     private const string ViewModelsDirectory = "src/VSCodex/ViewModels";
 
@@ -81,12 +84,34 @@ public sealed class PackagingAndSurfaceTests
         await Assert.That(targets.Select(target => (string?)target.Attribute("Id"))).Contains("Microsoft.VisualStudio.Enterprise");
     }
 
+    /// <summary>Verifies that the composer binds previews and removal to its image attachment items.</summary>
+    /// <returns>A task that completes after assertions.</returns>
+    [Test]
+    public async Task Composer_renders_removable_image_attachments()
+    {
+        var view = XDocument.Parse(ReadText(ToolWindowMarkup));
+        XNamespace xaml = "http://schemas.microsoft.com/winfx/2006/xaml";
+        XNamespace presentation = "http://schemas.microsoft.com/winfx/2006/xaml/presentation";
+        var images = view.Descendants(presentation + "CollectionViewSource")
+            .Single(source => (string?)source.Attribute(xaml + "Key") == "ComposerImages");
+        var previews = view.Descendants(presentation + "ItemsControl")
+            .Single(control => (string?)control.Attribute(xaml + "Name") == "ComposerImageItems");
+
+        await Assert.That((string?)images.Attribute("Source")).IsEqualTo("{Binding Attachments}");
+        await Assert.That((string?)images.Attribute("Filter")).IsEqualTo("OnComposerImagesFilter");
+        await Assert.That((string?)previews.Attribute("ItemsSource")).IsEqualTo("{Binding Source={StaticResource ComposerImages}}");
+        await Assert.That((string?)previews.Descendants(presentation + "Image").Single().Attribute("Source"))
+            .IsEqualTo("{Binding Path, Converter={StaticResource AttachmentThumbnailConverter}}");
+        await Assert.That((string?)previews.Descendants(presentation + "Button").Single().Attribute("Click"))
+            .IsEqualTo("OnRemoveAttachmentClick");
+    }
+
     /// <summary>Verifies that the WPF surface follows Visual Studio theme resources and remains responsive.</summary>
     /// <returns>A task that represents the asynchronous operation.</returns>
     [Test]
     public async Task Tool_window_is_theme_aware_wrapped_and_responsive()
     {
-        var view = ReadText("src/VSCodex/Views/VSCodexToolWindowControl.xaml");
+        var view = ReadText(ToolWindowMarkup);
         var renderer = ReadText("src/VSCodex/Controls/SelectableMarkdownViewer.cs");
 
         _ = XDocument.Parse(view);
@@ -124,7 +149,7 @@ public sealed class PackagingAndSurfaceTests
         var package = ReadText("src/VSCodex/VSCodexPackage.cs");
         var options = ReadText("src/VSCodex/Options/OptionsProvider.cs")
             + ReadText("src/VSCodex/Options/VSCodexOptionsModel.cs");
-        var view = ReadText("src/VSCodex/Views/VSCodexToolWindowControl.xaml");
+        var view = ReadText(ToolWindowMarkup);
         var viewCode = ReadText("src/VSCodex/Views/VSCodexToolWindowControl.xaml.cs");
         var viewModel = ReadTextFiles(ViewModelsDirectory, ToolWindowViewModelSearchPattern);
 
@@ -148,7 +173,7 @@ public sealed class PackagingAndSurfaceTests
         var viewModel = ReadTextFiles(ViewModelsDirectory, ToolWindowViewModelSearchPattern);
         var reactiveMemory = ReadText("src/VSCodex/Services/ReactiveMemoryService.cs");
 
-        await Assert.That(bridge).Contains("method: 'turn/start'");
+        await Assert.That(bridge).Contains("method: reviewTarget ? 'review/start' : 'turn/start'");
         await Assert.That(bridge).Contains("method: 'turn/steer'");
         await Assert.That(bridge).Contains("expectedTurnId: active.turnId");
         await Assert.That(bridge).Contains("method: 'turn/interrupt'");
@@ -351,6 +376,13 @@ public sealed class PackagingAndSurfaceTests
         await Assert.That(report.Value<int>("fallbackCount")).IsEqualTo(0);
         await Assert.That(report["methods"]![0]!.Value<string>()).IsEqualTo("initialize");
         await Assert.That(report["methods"]![1]!.Value<string>()).IsEqualTo("initialized");
+        const int expectedInputCount = 2;
+        foreach (var input in new[] { report["startInput"]!, report["steerInput"]! })
+        {
+            await Assert.That(input.Count()).IsEqualTo(expectedInputCount);
+            await Assert.That(input[1]!.Value<string>("type")).IsEqualTo("localImage");
+            await Assert.That(input[1]!.Value<string>("path")).IsEqualTo("C:/Screenshots/clipboard 日本語.png");
+        }
     }
 
     /// <summary>Runs a child process without blocking its redirected streams.</summary>

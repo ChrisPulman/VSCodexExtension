@@ -42,9 +42,14 @@ function addSdkPathCandidate(candidates, candidatePath) {
 
 function getGlobalNpmRoot() {
   if (npmRootGlobal !== undefined) return npmRootGlobal;
-  npmRootGlobal = process.platform === 'win32'
-    ? execFileSync('cmd.exe', ['/d', '/s', '/c', 'npm root -g'], { encoding: 'utf8' }).trim()
-    : execFileSync('npm', ['root', '-g'], { encoding: 'utf8' }).trim();
+  const options = { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], timeout: 2500, windowsHide: true };
+  try {
+    npmRootGlobal = process.platform === 'win32'
+      ? execFileSync('cmd.exe', ['/d', '/s', '/c', 'npm root -g'], options).trim()
+      : execFileSync('npm', ['root', '-g'], options).trim();
+  } catch {
+    npmRootGlobal = '';
+  }
   return npmRootGlobal;
 }
 
@@ -67,8 +72,13 @@ if (process.argv.includes('--self-test-resilient-parser')) {
 
 if (process.argv.includes('--check')) {
   try {
-    await loadCodex();
-    console.log('Codex SDK bridge prerequisites OK');
+    try {
+      execFileSync(resolveCodexExecutable(), ['app-server', '--help'], { timeout: 4000, stdio: 'ignore', windowsHide: true });
+      console.log('Codex App Server is available');
+    } catch {
+      await loadCodex();
+      console.log('Codex SDK fallback is available');
+    }
     process.exit(0);
   } catch (error) {
     console.error(error?.stack ?? String(error));
@@ -133,13 +143,18 @@ async function handle(request) {
   if (request.command === 'steer') return await steerAppServerTurn(request);
   if (request.command === 'respondServerRequest') return respondToAppServerRequest(request);
   if (request.command === 'getRateLimits') return await getRateLimits();
+  if (request.command === 'startAccountLogin') return await startAccountLogin();
+  if (request.command === 'cancelAccountLogin') return await cancelAccountLogin();
+  if (request.command === 'getAccount') return await getAccount();
   if (request.command === 'getModels') return await getModels();
+  if (request.command === 'threadGoal') return await manageThreadGoal(request);
+  if (request.command === 'threadControl') return await manageThreadControl(request);
   if (['listThreads', 'readThread', 'forkThread', 'archiveThread'].includes(request.command)) return await manageThread(request);
   if (!request.workspaceRoot) throw new Error('VSCodex workspaceRoot is required. Wait for Visual Studio to finish loading a solution or project before running Codex.');
   try {
     return await runAppServerTurn(request);
   } catch (error) {
-    if (request.appServerReady || request.turnDispatched) throw error;
+    if (request.appServerReady || request.turnDispatched || request.reviewTarget) throw error;
     emit({ type: 'transport-fallback', message: 'Codex app-server transport failed; trying the SDK bridge.', detail: error?.message ?? String(error) });
     const thread = await getThread(request);
     activeAbort = new AbortController();
@@ -176,7 +191,10 @@ async function startAppServer() {
     }
     activeAppServerTurns.clear();
     earlyTurnCompletions.clear();
-    if (appServer?.child === child) appServer = undefined;
+    if (appServer?.child === child) {
+      appServer = undefined;
+      accountLoginId = undefined;
+    }
   });
   try {
     const initialize = await rpc.send({
@@ -240,6 +258,7 @@ async function runAppServerTurn(request) {
     turnId: undefined,
     operationId: request.operationId ?? nextAppServerId(),
     finalResponse: '',
+    proposedPlan: '',
     pendingDelta: '',
     deltaTimer: null,
     items: [],
@@ -250,14 +269,17 @@ async function runAppServerTurn(request) {
   request.turnDispatched = true;
   let turnResponse;
   try {
+    const reviewTarget = request.reviewTarget;
     turnResponse = await server.rpc.send({
       jsonrpc: '2.0',
       id: nextAppServerId(),
-      method: 'turn/start',
-      params: buildTurnStartParams(request, threadId)
+      method: reviewTarget ? 'review/start' : 'turn/start',
+      params: reviewTarget
+        ? { threadId, delivery: 'inline', target: reviewTarget }
+        : buildTurnStartParams(request, threadId)
     });
-    throwOnRpcError(turnResponse, 'start turn');
-    } catch (error) {
+    throwOnRpcError(turnResponse, reviewTarget ? 'start review' : 'start turn');
+  } catch (error) {
     if (activeAppServerTurns.get(threadId) === state) activeAppServerTurns.delete(threadId);
     throw error;
   }
@@ -283,11 +305,11 @@ function buildThreadStartParams(request) {
   const params = {
     cwd: request.workspaceRoot,
     runtimeWorkspaceRoots: [request.workspaceRoot],
-    approvalPolicy: normalizeApprovalPolicy(request.approvalPolicy),
-    sandbox: normalizeSandboxMode(request.sandboxMode),
     serviceName: 'VSCodex',
     ephemeral: false
   };
+  if (request.approvalPolicy) params.approvalPolicy = normalizeApprovalPolicy(request.approvalPolicy);
+  if (request.sandboxMode) params.sandbox = normalizeSandboxMode(request.sandboxMode);
   if (model) params.model = model;
   const serviceTier = normalizeServiceTier(request.serviceTier);
   if (serviceTier) params.serviceTier = serviceTier;
@@ -299,40 +321,49 @@ function buildThreadResumeParams(request) {
   const params = {
     threadId: request.threadId,
     cwd: request.workspaceRoot,
-    runtimeWorkspaceRoots: [request.workspaceRoot],
-    approvalPolicy: normalizeApprovalPolicy(request.approvalPolicy),
-    sandbox: normalizeSandboxMode(request.sandboxMode)
+    runtimeWorkspaceRoots: [request.workspaceRoot]
   };
+  if (request.approvalPolicy) params.approvalPolicy = normalizeApprovalPolicy(request.approvalPolicy);
+  if (request.sandboxMode) params.sandbox = normalizeSandboxMode(request.sandboxMode);
   if (model) params.model = model;
   const serviceTier = normalizeServiceTier(request.serviceTier);
   if (serviceTier) params.serviceTier = serviceTier;
   return params;
 }
 
-function buildTurnStartParams(request, threadId) {
-  const { model, effort } = normalizeModelAndReasoningEffort(request);
+function buildAppServerInput(request) {
   const input = [{ type: 'text', text: request.prompt ?? '', text_elements: [] }];
   if (Array.isArray(request.images)) {
     for (const image of request.images) {
       if (image?.kind === 'image' && image.path) input.push({ type: 'localImage', path: image.path });
     }
   }
+  return input;
+}
+
+function buildTurnStartParams(request, threadId) {
+  const { model, effort } = normalizeModelAndReasoningEffort(request);
   const params = {
     threadId,
-    input,
+    input: buildAppServerInput(request),
     cwd: request.workspaceRoot,
     runtimeWorkspaceRoots: [request.workspaceRoot],
-    approvalPolicy: normalizeApprovalPolicy(request.approvalPolicy),
+    approvalPolicy: request.approvalPolicy ? normalizeApprovalPolicy(request.approvalPolicy) : undefined,
     model,
     serviceTier: normalizeServiceTier(request.serviceTier),
-    effort
+    effort,
+    collaborationMode: typeof request.planMode === 'boolean' && model
+      ? { mode: request.planMode ? 'plan' : 'default', settings: {
+          model, reasoning_effort: effort || null, developer_instructions: null
+        } }
+      : undefined
   };
   return Object.fromEntries(Object.entries(params).filter(([, value]) => value !== undefined && value !== ''));
 }
 
-const reasoningEffortOrder = ['low', 'medium', 'high', 'xhigh', 'max', 'ultra'];
+const reasoningEffortOrder = ['low', 'medium', 'high', 'xhigh', 'max', 'ultra', 'persistent'];
 const runtimeModelEfforts = new Map();
-const solTerraModels = new Set(['gpt-6.1-sol', 'gpt-6-astra', 'gpt-6-sol', 'gpt-5.6-sol', 'gpt-5.6-terra']);
+const solTerraModels = new Set(['gpt-6.2-sol', 'gpt-6.2-astra', 'gpt-6.1-terra', 'gpt-6.1-sol', 'gpt-6-astra', 'gpt-6-sol', 'gpt-5.6-sol', 'gpt-5.6-terra']);
 const lunaModels = new Set(['gpt-6-luna', 'gpt-5.6-luna']);
 const standardReasoningModels = new Set(['gpt-5.5', 'gpt-5.4', 'gpt-5.4-mini', 'gpt-5.3-codex-spark']);
 
@@ -344,8 +375,9 @@ function normalizeModel(value) {
 function getSupportedReasoningEfforts(model) {
   const runtime = runtimeModelEfforts.get(model);
   if (runtime?.efforts.length) return runtime.efforts;
-  if (solTerraModels.has(model)) return reasoningEffortOrder;
-  if (lunaModels.has(model)) return reasoningEffortOrder.slice(0, -1);
+  if (model === 'gpt-6.3-astra') return reasoningEffortOrder;
+  if (solTerraModels.has(model)) return reasoningEffortOrder.slice(0, 6);
+  if (lunaModels.has(model)) return reasoningEffortOrder.slice(0, 5);
   if (standardReasoningModels.has(model)) return reasoningEffortOrder.slice(0, 4);
   return ['medium'];
 }
@@ -373,6 +405,10 @@ function normalizeServiceTier(value) {
 if (process.argv.includes('--self-test-model-catalog')) {
   try {
     const cases = [
+      ['gpt-6.3-astra', 'persistent', 'persistent'],
+      ['gpt-6.2-sol', 'persistent', 'ultra'],
+      ['gpt-6.2-astra', 'ultra', 'ultra'],
+      ['gpt-6.1-terra', 'ultra', 'ultra'],
       ['gpt-6.1-sol', 'ultra', 'ultra'],
       ['gpt-6-astra', 'ultra', 'ultra'],
       ['gpt-6-sol', 'max', 'max'],
@@ -419,7 +455,7 @@ async function steerAppServerTurn(request) {
     params: {
       threadId: active.threadId,
       expectedTurnId: active.turnId,
-      input: [{ type: 'text', text: request.prompt, text_elements: [] }]
+      input: buildAppServerInput(request)
     }
   });
   throwOnRpcError(response, 'steer turn');
@@ -470,6 +506,20 @@ function processAppServerMessage(item) {
   }
 
   const params = item.params ?? {};
+  if (item.method === 'account/login/completed') {
+    if (!accountLoginId || params.loginId !== accountLoginId) return;
+    accountLoginId = undefined;
+    emit({ type: params.success === true ? 'account-status-changed' : 'account-login-failed', message: 'Codex sign-in finished.' });
+    return;
+  }
+  if (item.method === 'account/updated') {
+    emit({ type: 'account-status-changed', message: 'Codex account updated.' });
+    return;
+  }
+  if (item.method === 'serverRequest/resolved') {
+    emit({ type: 'server-request-resolved', message: 'Codex request resolved.', threadId: params.threadId, requestId: params.requestId });
+    return;
+  }
   const turnId = params.turnId ?? params.turn?.id;
   const threadId = params.threadId;
   const active = threadId ? activeAppServerTurns.get(threadId) : findActiveTurn(turnId);
@@ -480,14 +530,44 @@ function processAppServerMessage(item) {
     active.finalResponse += delta;
     queueAssistantDelta(active, delta);
     return;
+  } else if (item.method === 'item/plan/delta' && active) {
+    const delta = params.delta ?? '';
+    active.proposedPlan += delta;
+    queueAssistantDelta(active, delta);
+    return;
   } else if (item.method === 'item/completed' && active) {
     active.items.push(params.item);
     if (params.item?.type === 'agentMessage' && params.item.text) active.finalResponse = params.item.text;
+    if (params.item?.type === 'exitedReviewMode' && params.item.review) active.finalResponse = params.item.review;
+    if (params.item?.type === 'plan' && params.item.text) active.proposedPlan = params.item.text;
   } else if (item.method === 'turn/completed') {
     if (active) completeAppServerTurn({ item, active });
     else if (turnId) earlyTurnCompletions.set(turnId, { item });
   }
 
+  const snapshotTypes = {
+    'turn/plan/updated': 'plan-updated',
+    'turn/diff/updated': 'turn-diff-updated',
+    'thread/tokenUsage/updated': 'token-usage-updated'
+  };
+  if (snapshotTypes[item.method]) {
+    if (!active) return;
+    let message;
+    if (item.method === 'turn/plan/updated') {
+      message = [params.explanation, ...(params.plan ?? []).map(step => `[${step.status}] ${step.step}`)].filter(Boolean).join('\n');
+    } else if (item.method === 'turn/diff/updated') {
+      message = params.diff ?? '';
+    } else {
+      const usage = params.tokenUsage?.total;
+      if (!usage) return;
+      message = [
+        ['Total', usage.totalTokens], ['input', usage.inputTokens], ['cached input', usage.cachedInputTokens],
+        ['output', usage.outputTokens], ['reasoning output', usage.reasoningOutputTokens]
+      ].filter(([, count]) => Number.isSafeInteger(count)).map(([label, count]) => `${label}: ${count}`).join('; ');
+    }
+    emit({ type: snapshotTypes[item.method], message, threadId: active.threadId, turnId: turnId ?? active.turnId, operationId: active.operationId, event: item });
+    return;
+  }
   const message = describeAppServerNotification(item);
   if (item.method.endsWith('/outputDelta')
       || item.method.endsWith('/textDelta')
@@ -521,12 +601,13 @@ function completeAppServerTurn(completion) {
     active.completion.reject(new Error(error?.message ?? JSON.stringify(error ?? params.turn)));
     return;
   }
+  const finalResponse = active.proposedPlan || active.finalResponse;
   active.completion.resolve({
     threadId: active.threadId,
     turnId: active.turnId,
     operationId: active.operationId,
-    finalResponse: active.finalResponse,
-    result: { turn: params.turn, items: active.items, finalResponse: active.finalResponse }
+    finalResponse,
+    result: { turn: params.turn, items: active.items, finalResponse }
   });
 }
 
@@ -603,6 +684,60 @@ async function runSdkThread(thread, request) {
   const result = await thread.run(buildInput(request), buildRunOptions(request));
   const threadId = result?.threadId ?? result?.thread_id ?? thread.id ?? request.threadId;
   return { threadId, finalResponse: result?.final_response ?? result?.finalResponse ?? String(result ?? ''), result };
+}
+
+let accountLoginId;
+let accountLoginStarting = false;
+async function startAccountLogin() {
+  if (accountLoginId || accountLoginStarting) throw new Error('A Codex sign-in is already pending. Cancel it before starting another.');
+  accountLoginStarting = true;
+  try {
+    const server = await ensureAppServer();
+    const response = await server.rpc.send({ jsonrpc: '2.0', id: nextAppServerId(), method: 'account/login/start', params: { type: 'chatgpt' } });
+    if (response.error) throw new Error('Codex browser sign-in could not be started.');
+    const result = response.result;
+    if (result?.type !== 'chatgpt' || typeof result.loginId !== 'string' || !result.loginId) throw new Error('Codex returned an invalid browser sign-in response.');
+    accountLoginId = result.loginId;
+    if (!isSupportedLoginUrl(result.authUrl)) {
+      await cancelAccountLogin();
+      throw new Error('Codex returned an unsupported sign-in URL.');
+    }
+    return { authUrl: result.authUrl };
+  } finally {
+    accountLoginStarting = false;
+  }
+}
+function isSupportedLoginUrl(address) {
+  if (typeof address !== 'string') return false;
+  try {
+    const url = new URL(address);
+    return url.protocol === 'https:' && url.hostname === 'auth.openai.com' &&
+      !url.port && !url.username && !url.password;
+  } catch {
+    return false;
+  }
+}
+async function cancelAccountLogin() {
+  if (!accountLoginId) return {};
+  const pendingId = accountLoginId;
+  const server = await ensureAppServer();
+  const response = await server.rpc.send({ jsonrpc: '2.0', id: nextAppServerId(), method: 'account/login/cancel', params: { loginId: pendingId } });
+  if (response.error) throw new Error('Codex browser sign-in could not be cancelled.');
+  if (accountLoginId === pendingId) accountLoginId = undefined;
+  return {};
+}
+
+async function getAccount() {
+  const server = await ensureAppServer();
+  const response = await server.rpc.send({ jsonrpc: '2.0', id: nextAppServerId(), method: 'account/read', params: { refreshToken: false } });
+  throwOnRpcError(response, 'read account status');
+  // Keep the bridge boundary free of credentials and personal account fields.
+  const result = response.result ?? {};
+  const knownTypes = new Set(['apiKey', 'chatgpt', 'chatgptAuthTokens', 'amazonBedrock']);
+  return {
+    account: result.account ? { type: knownTypes.has(result.account.type) ? result.account.type : 'unknown' } : null,
+    requiresOpenaiAuth: typeof result.requiresOpenaiAuth === 'boolean' ? result.requiresOpenaiAuth : null
+  };
 }
 
 async function getRateLimits() {
@@ -740,6 +875,7 @@ function isSdkJsonNoiseError(error) {
 function resolveCodexExecutable() {
   if (process.env.CODEX_CLI_PATH && existsSync(process.env.CODEX_CLI_PATH)) return process.env.CODEX_CLI_PATH;
   const npmRoot = getGlobalNpmRoot();
+  if (!npmRoot || process.platform !== 'win32') return 'codex';
   const winNativeCandidates = [
     path.join(npmRoot, '@openai', 'codex', 'node_modules', '@openai', 'codex-win32-x64', 'vendor', 'x86_64-pc-windows-msvc', 'bin', 'codex.exe'),
     path.join(npmRoot, '@openai', 'codex-sdk', 'node_modules', '@openai', 'codex-win32-x64', 'vendor', 'x86_64-pc-windows-msvc', 'bin', 'codex.exe'),
@@ -747,14 +883,12 @@ function resolveCodexExecutable() {
     path.join(npmRoot, '@openai', 'codex-sdk', 'node_modules', '@openai', 'codex-win32-x64', 'vendor', 'x86_64-pc-windows-msvc', 'codex', 'codex.exe'),
     path.join(npmRoot, '@openai', 'codex-sdk', 'node_modules', '@openai', 'codex', 'node_modules', '@openai', 'codex-win32-x64', 'vendor', 'x86_64-pc-windows-msvc', 'codex', 'codex.exe')
   ];
-  if (process.platform === 'win32') {
-    for (const candidate of winNativeCandidates) {
-      if (existsSync(candidate)) return candidate;
-    }
+  for (const candidate of winNativeCandidates) {
+    if (existsSync(candidate)) return candidate;
   }
 
   const winCmd = path.join(path.dirname(npmRoot), 'codex.cmd');
-  if (process.platform === 'win32' && existsSync(winCmd)) return winCmd;
+  if (existsSync(winCmd)) return winCmd;
   return 'codex';
 }
 
@@ -901,6 +1035,42 @@ process.once('exit', closeAppServer);
 emit({ type: 'ready', message: 'Codex SDK bridge ready' });
 
 // Thread mutations are sent once and their failures are never converted into turn fallbacks.
+async function manageThreadGoal(request) {
+  if (typeof request.threadId !== 'string' || !request.threadId.trim()) throw new Error('An existing active Codex thread is required for goals.');
+  const action = request.action;
+  if (!['status', 'set', 'pause', 'resume', 'clear'].includes(action)) throw new Error('Unknown thread goal action.');
+  if (action !== 'status' && request.origin !== 'user') throw new Error('Thread goal mutations require explicit user authorization.');
+  if (action === 'set' && (typeof request.objective !== 'string' || !request.objective.trim() || request.objective.length > 4000)) throw new Error('Goal objectives must contain 1 to 4000 characters.');
+  const params = { threadId: request.threadId };
+  let method = 'thread/goal/get';
+  if (action !== 'status') {
+    params.origin = 'user';
+    method = action === 'clear' ? 'thread/goal/clear' : 'thread/goal/set';
+    if (action !== 'clear') params.status = action === 'pause' ? 'paused' : 'active';
+    if (action === 'set') params.objective = request.objective.trim();
+  }
+  const server = await ensureAppServer();
+  const response = await server.rpc.send({ jsonrpc: '2.0', id: nextAppServerId(), method, params });
+  throwOnRpcError(response, method);
+  if (response.result?.goal && response.result.goal.threadId !== request.threadId) throw new Error('Codex returned a goal for a different thread.');
+  return response.result ?? {};
+}
+
+async function manageThreadControl(request) {
+  if (typeof request.threadId !== 'string' || !request.threadId.trim()) throw new Error('An existing Codex thread is required.');
+  if (request.origin !== 'user') throw new Error('Thread controls require an explicit user action.');
+  if (!['rename', 'compact'].includes(request.action)) throw new Error('Unknown thread control action.');
+  if (request.action === 'rename' && (typeof request.name !== 'string' || !request.name.trim() || request.name.length > 120)) throw new Error('Thread names must contain 1 to 120 characters.');
+  const method = request.action === 'rename' ? 'thread/name/set' : 'thread/compact/start';
+  const params = { threadId: request.threadId };
+  if (request.action === 'rename') params.name = request.name.trim();
+  const server = await ensureAppServer();
+  const response = await server.rpc.send({ jsonrpc: '2.0', id: nextAppServerId(), method, params });
+  if (response.error?.code === -32601) throw new Error(`The installed Codex app-server does not support ${method}. Update Codex to use this action.`);
+  throwOnRpcError(response, method);
+  return response.result ?? {};
+}
+
 async function manageThread(request) {
   const server = await ensureAppServer();
   const send = async (method, params) => {

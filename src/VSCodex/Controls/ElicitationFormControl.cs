@@ -53,7 +53,13 @@ public sealed class ElicitationFormControl : StackPanel
         foreach (ElicitationField field in form.Fields)
         {
             FrameworkElement editor;
-            if (field.Choices.Count > 0)
+            if (field.IsSecret)
+            {
+                var password = new PasswordBox { MinWidth = EditorMinimumWidth };
+                password.PasswordChanged += (_, _) => field.Value = password.Password;
+                editor = password;
+            }
+            else if (field.Choices.Count > 0)
             {
                 var choices = new ComboBox { ItemsSource = field.Choices, MinWidth = EditorMinimumWidth };
                 _ = choices.SetBinding(

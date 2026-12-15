@@ -7,10 +7,12 @@ using System.Collections.Specialized;
 using System.ComponentModel;
 using System.IO;
 using System.Linq;
+using System.Runtime.InteropServices;
 using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
+using System.Windows.Data;
 using System.Windows.Documents;
 using System.Windows.Input;
 using System.Windows.Media;
@@ -28,6 +30,9 @@ namespace VSCodex.Views;
 /// <summary>Provides the vS Codex Tool Window Control implementation.</summary>
 public partial class VSCodexToolWindowControl : UserControl
 {
+    /// <summary>The registered Windows clipboard format for a PNG image.</summary>
+    private const string ClipboardPngFormat = "PNG";
+
     /// <summary>Named number used by this type.</summary>
     private const double Numeric0Point45 = 0.45;
 
@@ -155,8 +160,41 @@ public partial class VSCodexToolWindowControl : UserControl
     /// <returns><see langword="true"/> when has Text succeeds; otherwise, <see langword="false"/>.</returns>
     private static bool HasText(IDataObject data)
     {
-        return !(!data.GetDataPresent(DataFormats.UnicodeText) && !data.GetDataPresent(DataFormats.Text)) || data.GetDataPresent(DataFormats.StringFormat);
+        return data.GetDataPresent(DataFormats.UnicodeText)
+            || data.GetDataPresent(DataFormats.Text)
+            || data.GetDataPresent(DataFormats.StringFormat);
     }
+
+    /// <summary>Reads a PNG or bitmap from the data supplied by the paste event.</summary>
+    /// <param name="data">The clipboard data being pasted.</param>
+    /// <returns>The decoded image, if available.</returns>
+    private static BitmapSource? ReadClipboardImage(IDataObject data)
+    {
+        if (data.GetData(ClipboardPngFormat, autoConvert: false) is not Stream pngStream)
+        {
+            return data.GetData(DataFormats.Bitmap) as BitmapSource;
+        }
+
+        try
+        {
+            using (pngStream)
+            {
+                var png = new PngBitmapDecoder(pngStream, BitmapCreateOptions.PreservePixelFormat, BitmapCacheOption.OnLoad);
+                return png.Frames[0];
+            }
+        }
+        catch (Exception exception) when (exception is FileFormatException or NotSupportedException)
+        {
+            // Some clipboard producers provide both PNG and a native bitmap.
+            return data.GetData(DataFormats.Bitmap) as BitmapSource ?? throw new IOException("The clipboard image could not be decoded.", exception);
+        }
+    }
+
+    /// <summary>Identifies clipboard access, image decoding, and attachment storage failures.</summary>
+    /// <param name="exception">The error that stopped the paste.</param>
+    /// <returns>Whether the failure can be reported without interrupting the editor.</returns>
+    private static bool IsClipboardAttachmentFailure(Exception exception)
+        => exception is ExternalException or IOException or UnauthorizedAccessException or FormatException or NotSupportedException;
 
     /// <summary>Executes if Available.</summary>
     /// <param name="command">The command.</param>
@@ -183,19 +221,74 @@ public partial class VSCodexToolWindowControl : UserControl
         command.Execute(parameter);
     }
 
+    /// <summary>Tries to attach a file or image without consuming the editor's normal text paste.</summary>
+    /// <param name="getData">Provides the clipboard data when needed.</param>
+    /// <returns>Whether the paste was handled as an attachment.</returns>
+    private bool TryPasteAttachment(Func<IDataObject?> getData)
+    {
+        if (ViewModel is not { } viewModel || PromptTextBox.IsReadOnly)
+        {
+            return false;
+        }
+
+        try
+        {
+            if (getData() is not { } data || HasText(data))
+            {
+                return false;
+            }
+
+            if (TryAttachFileDrop(data))
+            {
+                return true;
+            }
+
+            if (ReadClipboardImage(data) is not { } image)
+            {
+                return false;
+            }
+
+            viewModel.AttachClipboardImage(image);
+            return true;
+        }
+        catch (Exception exception) when (IsClipboardAttachmentFailure(exception))
+        {
+            viewModel.Status = $"Could not attach clipboard content: {exception.Message}";
+            return false;
+        }
+    }
+
     /// <summary>Handles the prompt Pasting event.</summary>
     /// <param name="sender">The sender.</param>
     /// <param name="e">The e.</param>
     private void OnPromptPasting(object sender, DataObjectPastingEventArgs e)
     {
-        IDataObject data = e.DataObject;
-        if (HasText(data) || (!TryAttachFileDrop(data) && !TryAttachClipboardImage()))
+        if (!TryPasteAttachment(() => e.DataObject))
         {
             return;
         }
 
         e.CancelCommand();
     }
+
+    /// <summary>Removes the attachment represented by the button.</summary>
+    /// <param name="sender">The remove button.</param>
+    /// <param name="e">The click event.</param>
+    private void OnRemoveAttachmentClick(object sender, RoutedEventArgs e)
+    {
+        if (sender is not Button { DataContext: CodexAttachment attachment } || ViewModel is not { } viewModel)
+        {
+            return;
+        }
+
+        _ = viewModel.Attachments.Remove(attachment);
+    }
+
+    /// <summary>Shows only image attachments in the composer preview.</summary>
+    /// <param name="sender">The composer collection view.</param>
+    /// <param name="e">The attachment being filtered.</param>
+    private void OnComposerImagesFilter(object sender, FilterEventArgs e)
+        => e.Accepted = e.Item is CodexAttachment attachment && string.Equals(attachment.Kind, "image", StringComparison.OrdinalIgnoreCase);
 
     /// <summary>Handles the prompt Preview Drag Over event.</summary>
     /// <param name="sender">The sender.</param>
@@ -231,6 +324,13 @@ public partial class VSCodexToolWindowControl : UserControl
     {
         if (ViewModel is null)
         {
+            return;
+        }
+
+        // A text box may disable its Paste command for image-only clipboard data.
+        if (e.Key == Key.V && e.KeyboardDevice.Modifiers == ModifierKeys.Control)
+        {
+            e.Handled = TryPasteAttachment(Clipboard.GetDataObject);
             return;
         }
 
@@ -893,31 +993,18 @@ public partial class VSCodexToolWindowControl : UserControl
             return false;
         }
 
-        if (data.GetData(DataFormats.FileDrop) is not string[] files || files.Length == 0)
+        if (data.GetData(DataFormats.FileDrop) is not string[] files)
         {
             return false;
         }
 
-        ViewModel?.AttachFiles(files.Where(File.Exists));
-        return true;
-    }
-
-    /// <summary>Attempts to attach Clipboard Image.</summary>
-    /// <returns><see langword="true"/> when try Attach Clipboard Image succeeds; otherwise, <see langword="false"/>.</returns>
-    private bool TryAttachClipboardImage()
-    {
-        if (!Clipboard.ContainsImage())
+        string[] existingFiles = files.Where(File.Exists).ToArray();
+        if (existingFiles.Length == 0)
         {
             return false;
         }
 
-        BitmapSource image = Clipboard.GetImage();
-        if (image is null)
-        {
-            return false;
-        }
-
-        ViewModel?.AttachClipboardImage(image);
+        ViewModel?.AttachFiles(existingFiles);
         return true;
     }
 }

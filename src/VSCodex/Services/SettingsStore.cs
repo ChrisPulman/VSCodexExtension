@@ -14,7 +14,7 @@ using VSCodex.Models;
 namespace VSCodex.Services;
 
 /// <summary>Provides the Settings Store implementation.</summary>
-public sealed class SettingsStore : ISettingsStore
+public sealed partial class SettingsStore : ISettingsStore
 {
     /// <summary>Stores the sync.</summary>
     private static readonly object Sync = new();
@@ -42,7 +42,8 @@ public sealed class SettingsStore : ISettingsStore
                     settings.SkillRoots.Add(LocalPaths.UserSkillsRoot);
                 }
 
-                Store.Write(LocalPaths.SettingsFile, settings);
+                ApplyCodexSettings(settings);
+                WriteLocalSettings(LocalPaths.SettingsFile, settings);
                 _sharedSettings = new(settings);
             }
 
@@ -54,7 +55,17 @@ public sealed class SettingsStore : ISettingsStore
     public IObservable<ExtensionSettings> SettingsChanged => _settings.AsObservable();
 
     /// <summary>Gets the current.</summary>
-    public ExtensionSettings Current => _settings.Value;
+    public ExtensionSettings Current
+    {
+        get
+        {
+            lock (Sync)
+            {
+                RefreshCodexSettings();
+                return _settings.Value;
+            }
+        }
+    }
 
     /// <summary>Saves the operation.</summary>
     /// <param name="settings">The settings.</param>
@@ -63,7 +74,8 @@ public sealed class SettingsStore : ISettingsStore
         lock (Sync)
         {
             Normalize(settings);
-            Store.Write(LocalPaths.SettingsFile, settings);
+            SaveCodexSettings(settings);
+            WriteLocalSettings(LocalPaths.SettingsFile, settings);
             SynchronizeWorkspaceExecutionDefaults(settings);
             _settings.OnNext(settings);
         }
@@ -92,7 +104,8 @@ public sealed class SettingsStore : ISettingsStore
             Normalize(globalSettings);
             MergeGlobalExecutionDefaults(settings, globalSettings);
             Normalize(settings);
-            Store.Write(path, settings);
+            ApplyCodexSettings(settings);
+            WriteLocalSettings(path, settings);
             _settings.OnNext(settings);
             return settings;
         }
@@ -112,8 +125,9 @@ public sealed class SettingsStore : ISettingsStore
         lock (Sync)
         {
             Normalize(settings);
+            SaveCodexSettings(settings);
             SaveGlobalExecutionDefaults(settings);
-            Store.Write(LocalPaths.WorkspaceSettingsFile(identity.Id), settings);
+            WriteLocalSettings(LocalPaths.WorkspaceSettingsFile(identity.Id), settings);
             _settings.OnNext(settings);
         }
     }
@@ -125,7 +139,7 @@ public sealed class SettingsStore : ISettingsStore
         ExtensionSettings globalSettings = Store.ReadOrCreate<ExtensionSettings>(LocalPaths.SettingsFile);
         MergeGlobalExecutionDefaults(globalSettings, settings);
         Normalize(globalSettings);
-        Store.Write(LocalPaths.SettingsFile, globalSettings);
+        WriteLocalSettings(LocalPaths.SettingsFile, globalSettings);
     }
 
     /// <summary>Performs the synchronize Workspace Execution Defaults operation.</summary>
@@ -142,7 +156,7 @@ public sealed class SettingsStore : ISettingsStore
             ExtensionSettings workspaceSettings = Store.ReadOrCreate<ExtensionSettings>(path);
             MergeGlobalExecutionDefaults(workspaceSettings, settings);
             Normalize(workspaceSettings);
-            Store.Write(path, workspaceSettings);
+            WriteLocalSettings(path, workspaceSettings);
         }
     }
 

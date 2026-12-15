@@ -186,6 +186,63 @@ public sealed partial class VSCodexToolWindowViewModel
         Status = $"Saved MCP servers to {LocalPaths.UserCodexConfig}";
     }
 
+    /// <summary>Imports a portable MCP configuration into the editable server drafts.</summary>
+    private void ImportMcpServers()
+    {
+        if (!CanEditSettings)
+        {
+            return;
+        }
+
+        OpenFileDialog dialog = new() { Filter = "MCP JSON (*.json)|*.json|All files (*.*)|*.*", CheckFileExists = true };
+        if (dialog.ShowDialog() != true)
+        {
+            return;
+        }
+
+        try
+        {
+            IReadOnlyList<McpServerDefinition> imported = _mcpConfig.ImportJson(File.ReadAllText(dialog.FileName));
+            foreach (McpServerDefinition server in imported)
+            {
+                McpServerDefinition? existing = McpServers.FirstOrDefault(item => string.Equals(item.Name, server.Name, StringComparison.Ordinal));
+                if (existing is not null)
+                {
+                    _ = McpServers.Remove(existing);
+                }
+
+                McpServers.Add(server);
+            }
+
+            SelectedMcpServer = imported.FirstOrDefault();
+            Status = "Imported MCP server drafts. Save MCP to update Codex config.toml.";
+        }
+        catch (Exception exception)
+        {
+            Status = $"Could not import MCP JSON: {exception.Message}";
+        }
+    }
+
+    /// <summary>Exports the editable server collection in the standard MCP interchange format.</summary>
+    private void ExportMcpServers()
+    {
+        SaveFileDialog dialog = new() { Filter = "MCP JSON (*.json)|*.json", FileName = "mcp-servers.json", AddExtension = true };
+        if (dialog.ShowDialog() != true)
+        {
+            return;
+        }
+
+        try
+        {
+            File.WriteAllText(dialog.FileName, _mcpConfig.ExportJson(McpServers));
+            Status = "Exported MCP servers as JSON.";
+        }
+        catch (Exception exception)
+        {
+            Status = $"Could not export MCP JSON: {exception.Message}";
+        }
+    }
+
     /// <summary>Creates skill.</summary>
     private void CreateSkill()
     {

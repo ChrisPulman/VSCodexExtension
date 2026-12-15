@@ -111,13 +111,15 @@ Commands use query-status routing so they appear in context-sensitive locations 
 - Primary model, failover model, and budget model.
 - Budget-driven model selection.
 - Reasoning effort, verbosity, approval policy, sandbox mode, profile, and service tier.
+
+If an older settings file uses `Untrusted` or `OnFailure`, choose `OnRequest` or `Never` in VSCodex settings before running a turn. VSCodex keeps the saved value until you choose a replacement.
 - Transport selection for SDK bridge and optional CLI fallback.
 
 The options page is separate from the main tool window, matching the Codex application’s dedicated settings surface. It also controls whether Enter queues or steers an active turn; Ctrl+Enter always performs the opposite action.
 
-The bundled offline defaults are GPT-6.1 Sol for primary, GPT-6 Sol for failover and GPT-6 Luna for budget selection. GPT-6 Astra, GPT-5.6 Sol, GPT-5.6 Terra and GPT-5.6 Luna are also available as bundled choices. At runtime, the account's Codex model catalog and reasoning capabilities take precedence. **Check setup** refreshes that catalog, excludes hidden models and updates the pickers. Unavailable previously shipped choices migrate to the runtime default, including explicit agent-role selections; blank agent models continue to inherit the run model. Custom IDs remain editable, and older API models remain usable when advertised by the runtime. Availability depends on the account, client and workspace. See the [official Codex models documentation](https://learn.chatgpt.com/docs/models) for current availability.
+The bundled offline defaults are GPT-6.2 Sol for primary, GPT-6.1 Terra for failover and GPT-6 Luna for budget selection. GPT-6.3 Astra, GPT-6.2 Astra, GPT-6.1 Sol, GPT-6 Astra and GPT-6 Sol are also available as bundled choices. GPT-6.3 Astra additionally supports Persistent reasoning; Sol and Terra support up to Ultra and Luna up to Max. Earlier GPT-5.6 choices retain compatibility when advertised by the runtime or explicitly configured. At runtime, the account's Codex model catalog and reasoning capabilities take precedence. **Check setup** refreshes that catalog, excludes hidden models and updates the pickers. Unavailable previously shipped choices migrate to the runtime default, including explicit agent-role selections; blank agent models continue to inherit the run model. Custom IDs remain editable, and older API models remain usable when advertised by the runtime. Availability depends on the account, client and workspace. See the [official Codex models documentation](https://learn.chatgpt.com/docs/models) for current availability.
 
-Offline reasoning choices run from `low` to `ultra` for Sol, Astra and Terra, and `low` to `max` for Luna. Runtime-advertised choices and defaults override these fallbacks. VSCodex validates the selected model and reasoning effort together before execution.
+Offline reasoning choices run from `low` to `persistent` for GPT-6.3 Astra, `low` to `ultra` for other Astra, Sol and Terra models, and `low` to `max` for Luna. Runtime-advertised choices and defaults override these fallbacks. VSCodex validates the selected model and reasoning effort together before execution.
 
 Tool-window setting changes are retained per Visual Studio solution under the VSCodex app-data workspace state. Global Visual Studio options remain the default profile for newly opened solutions.
 
@@ -167,7 +169,7 @@ Rate limits are displayed from account telemetry when present and classified by 
 
 ## Attachments
 
-The prompt editor accepts file drops and pasted files where supported. Attachments are tracked in the Attachments tab and included in the prompt context where the active Codex transport can use them.
+The prompt editor accepts file drops and pasted files where supported. Press Ctrl+V in the prompt editor to attach a screenshot copied with Windows Snipping Tool. The composer shows each attached image as a thumbnail with a Remove button. The Attachments tab lists all attachments and can clear them together. Screenshots are sent to Codex as image input.
 
 ## Multi-Agent Orchestration
 
@@ -190,7 +192,7 @@ The repository includes Marketplace packaging assets and separate validation and
 - `CERTUM_OTP_URI`: the protected `otpauth://` TOTP URI.
 - `CERTUM_CERT_THUMBPRINT`: the 40-character SHA-1 thumbprint of the Certum code-signing certificate.
 
-The workflow pins the Windows SimplySign setup action and Microsoft Sign CLI version. It validates the OPC signature and signer, checks that signing preserved the VSIX payload and metadata, and smoke-tests the signed package with Visual Studio's VSIX Installer in an isolated root suffix. It does not create a GitHub release, push a NuGet package, or publish to the Visual Studio Marketplace. After a successful manual run, download and extract the `VSCodex-<SemVer>` GitHub artifact, then upload the inner signed `VSCodex.vsix` to the Marketplace. GitHub's downloaded artifact is a transport ZIP and must not itself be renamed to `.vsix`.
+The workflow pins the Windows SimplySign setup action and SafeSign 1.5.0. SafeSign uses the SimplySign certificate in the Windows certificate store to Authenticode-sign the embedded DLLs and EXEs, then signs the outer VSIX. Both stages request a Certum timestamp. The workflow verifies the OPC signature, signer, package entries, and VSIX metadata, then smoke-tests the signed package with Visual Studio's VSIX Installer in an isolated root suffix. After a successful manual run, extract the `VSCodex-<SemVer>` GitHub artifact and upload the inner signed `VSCodex.vsix` to the Marketplace.
 
 ## License
 

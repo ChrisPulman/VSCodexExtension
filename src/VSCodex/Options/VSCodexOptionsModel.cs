@@ -17,6 +17,9 @@ public sealed class VSCodexOptionsModel
     /// <summary>Named number used by this type.</summary>
     private const double Numeric180D = 180D;
 
+    /// <summary>The default model when the runtime catalog is unavailable.</summary>
+    private const string DefaultPrimaryModelId = "gpt-6.2-sol";
+
     /// <summary>Named string used by this type.</summary>
     private const string MediumText = "medium";
 
@@ -52,7 +55,7 @@ public sealed class VSCodexOptionsModel
     [Category("Models")]
     [DisplayName("Default model")]
     [Description("Primary interactive coding model.")]
-    [DefaultValue("gpt-6.1-sol")]
+    [DefaultValue(DefaultPrimaryModelId)]
     [TypeConverter(typeof(AvailableModelTypeConverter))]
     public string DefaultModel { get; set; } = CodexModelCatalog.DefaultModel;
 
@@ -60,14 +63,14 @@ public sealed class VSCodexOptionsModel
     [Category("Models")]
     [DisplayName("Default failover model")]
     [Description("Fallback model used when the primary model is unavailable.")]
-    [DefaultValue("gpt-6-sol")]
+    [DefaultValue("gpt-6.1-terra")]
     [TypeConverter(typeof(AvailableModelTypeConverter))]
     public string DefaultFailoverModel { get; set; } = CodexModelCatalog.DefaultFailoverModel;
 
     /// <summary>Gets or sets the default Reasoning Effort.</summary>
     [Category("Models")]
     [DisplayName("Reasoning effort")]
-    [Description("Default reasoning effort for model requests. Codex exposes low, medium, high, xhigh, and model-dependent max or ultra choices.")]
+    [Description("Default reasoning effort for model requests. Available levels depend on the selected model, including Persistent for GPT-6.3 Astra.")]
     [DefaultValue(MediumText)]
     [TypeConverter(typeof(ReasoningEffortTypeConverter))]
     public string DefaultReasoningEffort { get; set; } = MediumText;
@@ -104,7 +107,7 @@ public sealed class VSCodexOptionsModel
     /// <summary>Gets or sets the default Approval Policy.</summary>
     [Category("Approvals and sandbox")]
     [DisplayName("Default approval policy")]
-    [Description("Controls when VSCodex asks before edits or tool execution.")]
+    [Description("Choose OnRequest or Never. Legacy Untrusted and OnFailure settings must be changed before running.")]
     [DefaultValue(ApprovalPolicy.OnRequest)]
     public ApprovalPolicy DefaultApprovalPolicy { get; set; } = ApprovalPolicy.OnRequest;
 
@@ -140,7 +143,7 @@ public sealed class VSCodexOptionsModel
     [Category("Agents")]
     [DisplayName("Orchestration model")]
     [Description("Model used to split, route, and verify multi-agent tasks.")]
-    [DefaultValue("gpt-6.1-sol")]
+    [DefaultValue(DefaultPrimaryModelId)]
     [TypeConverter(typeof(AvailableModelTypeConverter))]
     public string DefaultOrchestrationModel { get; set; } = CodexModelCatalog.DefaultModel;
 
