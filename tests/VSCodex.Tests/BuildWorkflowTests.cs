@@ -43,6 +43,7 @@ public sealed class BuildWorkflowTests
     public async Task BuildDeploy_signs_a_VSIX_for_manual_Marketplace_upload()
     {
         var workflow = ReadText(".github/workflows/BuildDeploy.yml");
+        var signer = ReadText("scripts/sign-vsix.ps1");
         var verifier = ReadText("scripts/verify-vsix-signature.ps1");
 
         await Assert.That(workflow).Contains("workflow_dispatch:");
@@ -51,7 +52,9 @@ public sealed class BuildWorkflowTests
         await Assert.That(workflow).Contains("--target PackageVsix");
         await Assert.That(workflow).Contains("--sem-ver \"${{ inputs.version }}\"");
         await Assert.That(workflow).Contains("dismine/windows-app-signing-setup-action@89ae3b032d4bc7a5b98d1a42a34e61ecb6faad64");
-        await Assert.That(workflow).Contains("code certificate-store");
+        await Assert.That(workflow).Contains("SAFESIGN_VERSION: 1.5.0");
+        await Assert.That(workflow).Contains("scripts\\sign-vsix.ps1");
+        await Assert.That(workflow).Contains("The downloaded unsigned VSIX does not match the artifact produced by the build job.");
         await Assert.That(workflow).Contains("verify-vsix-signature.ps1");
         await Assert.That(workflow).Contains("Smoke-test signed VSIX with Visual Studio installer");
         await Assert.That(workflow).Contains("install-vsix-experimental.ps1");
@@ -65,6 +68,11 @@ public sealed class BuildWorkflowTests
         await Assert.That(workflow).DoesNotContain("dotnet nuget push");
         await Assert.That(workflow).DoesNotContain("*.nupkg");
         await Assert.That(workflow).DoesNotContain("VS_MARKETPLACE_PAT");
+        await Assert.That(signer).Contains("--provider store");
+        await Assert.That(signer).Contains("thumbprint=$CertificateFingerprint");
+        await Assert.That(signer).Contains("--timestamp-hash SHA256");
+        await Assert.That(signer).Contains("Sign-VsixBinaries -Archive $archive");
+        await Assert.That(signer).Contains("Invoke-VsixSafeSign -Targets @($preparedVsix)");
         await Assert.That(verifier).Contains("VerifySignatures");
         await Assert.That(verifier).Contains("VerifyCertificate");
         await Assert.That(verifier).Contains("[Content_Types].xml");
