@@ -10,7 +10,7 @@
     <PackageVersion Include="Microsoft.Testing.Extensions.CodeCoverage" Version="18.12.0" />
     <PackageVersion Include="Microsoft.Bcl.TimeProvider" Version="11.0.1" />
     <!-- Compile against the Visual Studio 2022 SDK APIs supported by both IDE versions. -->
-    <PackageVersion Include="Microsoft.VisualStudio.SDK" Version="17.14.40265" />
+    <PackageVersion Include="Microsoft.VisualStudio.SDK" Version="18.13.1091" />
     <!-- Newer tested builds fail in CreatePkgDef when loading the extension's reference assemblies. -->
     <PackageVersion Include="Microsoft.VSSDK.BuildTools" Version="18.9.595" />
     <PackageVersion Include="Newtonsoft.Json" Version="13.0.4" />
